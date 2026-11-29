@@ -1,36 +1,45 @@
 # Immich GeoPic 📍📸
 
-Immich GeoPic is a modern georeferencing and location management studio for your self-hosted [Immich](https://immich.app/) photo library. It automatically interpolates coordinates for non-geotagged photos based on capture timestamps between geotagged photos, and allows single or batch location assignment directly on an interactive map.
+Immich GeoPic is a georeferencing studio for your self-hosted [Immich](https://immich.app/) photo library. It places photos without GPS data on an interactive map by estimating their position from capture time, using geotagged photos and GPX tracks as reference points. You can then review, adjust and save locations to Immich, one photo at a time or in batches.
 
----
-<img src="https://github.com/finn-freitag/Immich-GeoPic/raw/master/images/1.png" />
----
+<img src="https://github.com/finn-freitag/Immich-GeoPic/raw/master/images/1.png" alt="Immich GeoPic map view" />
 
-## Key Features
+## Features
 
-- **Direct Immich Integration**: Fetches assets and thumbnails directly from your Immich server, writing updated coordinates straight to Immich's database.
-- **Intelligent Route & Georeferencing**:
-  - **Green Markers**: Confirmed GPS coordinates stored in Immich.
-  - **Orange Markers**: Estimated coordinates calculated by linear interpolation between chronological GPS anchors.
-  - **Route Line**: Polyline visualizing your path chronologically.
-- **Interactive Tools**:
-  - **Relocate Marker**: Move any photo's position simply by clicking on the map.
-  - **Fix Single Marker**: Accept the estimated position for a photo.
-  - **Remove Coordinates**: Clear GPS coordinates for a photo in Immich.
-  - **Box Select (Shift + Drag)**: Select multiple photos within a bounding box and fix all estimated markers at once.
-- **Two Flexible Authentication Modes**:
-  1. **Zero-Auth Direct Mode** (`IMMICH_API_KEY` set in `.env`): Instant access without user login, ideal for home servers and private intranets.
-  2. **Interactive Immich Login** (when `IMMICH_API_KEY` is not set): Users log in with their Immich account (email & password).
-- **Multiple Base-Maps**:
-  - OpenStreetMap is the built-in default.
-  - Easily switch between base maps or add custom tile providers (with one-click presets like Esri Satellite / World Imagery, OpenTopoMap, and CartoDB).
-  - Settings, custom maps, and your active base-map selection are saved to persistent storage and restored across logins.
+**Map and markers**
+- 🟢 **Green**: photo has GPS coordinates in Immich.
+- 🟠 **Orange**: estimated position, interpolated between the chronologically nearest reference points.
+- 🔴 **Red**: coordinates were removed in GeoPic; the photo is shown at its estimated position.
+- A route line connects all photos and track points in chronological order.
 
----
+**Editing locations**
+- **Relocate** a photo by clicking on the map, or **accept** its estimated position.
+- **Box select** with <kbd>Shift</kbd> + drag, and add or remove single photos with <kbd>Shift</kbd>/<kbd>Ctrl</kbd> + click.
+- Batch actions on a selection: accept all estimates, move everything to one point, move while keeping relative positions, or remove coordinates.
+- **Selection builder** to filter a selection by map area, time span, camera or status.
 
-## Quick Start (Docker Compose)
+**GPX tracks**
+- Upload `.gpx` files (or drop them onto the map) or add a GPX **URL** that is re-downloaded on each load, which is useful for live tracking.
+- Track points act as reference points for estimating photo positions.
+- Correct a track's **time offset** with a live preview, e.g. when the camera clock was off.
 
-Simply add the `immich-geopic` service to your existing Immich `docker-compose.yml`:
+**Groups (places)**
+- Define named places as a single point or a circular area.
+- Assign photos to a group either as a **direct fix** (coordinates written to Immich, with a random spread inside the area) or as an **estimated** position that only GeoPic uses as a reference.
+
+**Timestamps**
+- Shift capture times by a fixed amount, sync a set of photos from one reference photo, or set an exact time. Changes are written to Immich.
+
+**Time zones**
+- Photo times are resolved with the photo's own time zone, its location, or the time zone of nearby reference points, so photos line up correctly with GPX tracks (which use UTC).
+- Configurable fallback time zone and an optional (off by default) correction for cameras whose clock was set to summer time without updating the offset.
+
+**Base maps**
+- OpenStreetMap by default, with one-click presets (Esri satellite, OpenTopoMap, CartoDB light/dark, OSM Humanitarian) and support for any custom `{z}/{x}/{y}` tile URL.
+
+## Quick start (Docker Compose)
+
+Add the service to your existing Immich `docker-compose.yml`:
 
 ```yaml
 services:
@@ -41,50 +50,62 @@ services:
     ports:
       - "3000:3000"
     volumes:
-      # Named volume for persistent base-map settings and user preferences
-      - geopic-data:/app/data
+      - geopic-data:/app/data   # settings, GPX tracks, groups, sessions
     environment:
-      # URL to your Immich instance (include protocol and port if custom)
       - IMMICH_URL=http://immich-server:2283
-
-      # (Optional) Immich API Key.
-      # If set, no user login is needed. If omitted, users sign in via email/password.
+      # Optional: set to skip the login screen (single-user mode)
       - IMMICH_API_KEY=
 
 volumes:
   geopic-data:
 ```
 
-Then run:
 ```bash
 docker compose up -d
 ```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
 
----
+Then open [http://localhost:3000](http://localhost:3000).
 
-## Local Development
+## Configuration
 
-### Requirements
-- Node.js 20+
-- npm or yarn
+| Variable | Default | Description |
+| --- | --- | --- |
+| `IMMICH_URL` | `http://localhost:2283` | Immich server URL. Used as the default on the login screen. A trailing `/api` is stripped. |
+| `IMMICH_API_KEY` | – | If set, GeoPic runs without a login and acts as the key's owner. Leave empty to let users sign in with their Immich account. |
+| `GEOPIC_DATA_DIR` | `./data` (`/app/data` in Docker) | Where GeoPic stores its data. |
+| `COOKIE_SECURE` | `false` | Force the `Secure` flag on the session cookie. It is set automatically when GeoPic is reached over HTTPS or via a proxy sending `X-Forwarded-Proto: https`. |
 
-### 1. Configure Environment
-Copy `.env.example` to `.env`:
+### Authentication modes
+
+1. **API key mode** (`IMMICH_API_KEY` set): no login. Anyone who can reach GeoPic can read and edit the key owner's library, so only use this on a trusted network or behind your own authentication.
+2. **Login mode** (`IMMICH_API_KEY` empty): users sign in with their Immich email and password. The server URL can be changed on the login screen. Sessions last 30 days.
+
+### Stored data
+
+Everything lives in the data volume, per user where applicable:
+
+- `settings.json`: base maps and user preferences
+- `gpx/<user>/`: uploaded tracks, track metadata and the internal estimated-positions track
+- `groups/<user>/`: groups
+- `cleared/<user>/`: photos whose coordinates were removed in GeoPic
+- `sessions.json`: active login sessions, including Immich access tokens (file mode `0600`)
+
+The container runs as UID `1001`. If you use a bind mount instead of a named volume, make sure that user can write to it.
+
+## Good to know
+
+- **Removing coordinates doesn't change Immich.** The Immich API doesn't allow clearing a location, so GeoPic hides the coordinates and treats the photo as unlocated. Immich still has the original GPS data.
+- **Custom base maps are shared** between all users of an instance. Only the user who added a map can delete it.
+- GeoPic loads images only (no videos) and up to 50,000 assets per time range.
+
+## Local development
+
+Requires Node.js 20 or newer.
+
 ```bash
-cp .env.example .env
-```
-Edit `.env` to specify your `IMMICH_URL` (and optional `IMMICH_API_KEY`).
-
-### 2. Install Dependencies
-```bash
+cp .env.example .env   # set IMMICH_URL and, optionally, IMMICH_API_KEY
 npm install
-```
-
-### 3. Start Development Server
-```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
-
+Open [http://localhost:3000](http://localhost:3000). Build a production bundle with `npm run build`.
