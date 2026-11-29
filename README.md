@@ -3,7 +3,7 @@
 Immich GeoPic is a modern georeferencing and location management studio for your self-hosted [Immich](https://immich.app/) photo library. It automatically interpolates coordinates for non-geotagged photos based on capture timestamps between geotagged photos, and allows single or batch location assignment directly on an interactive map.
 
 ---
-<img src="/images/1.png" />
+<img src="https://github.com/finn-freitag/Immich-GeoPic/raw/master/images/1.png" />
 ---
 
 ## Key Features
