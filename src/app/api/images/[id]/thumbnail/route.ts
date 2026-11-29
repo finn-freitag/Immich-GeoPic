@@ -26,7 +26,7 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": streamResult.contentType,
-        "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+        "Cache-Control": "private, max-age=86400, stale-while-revalidate=604800",
       },
     });
   } catch (err) {

@@ -28,16 +28,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No updates provided" }, { status: 400 });
     }
 
-    const result = await bulkUpdateLocations(ctx.auth, updates);
-    const updatedIds = updates.map((u: { id: string }) => u.id).filter(Boolean);
-    if (updatedIds.length > 0) {
-      await removeClearedLocation(ctx.user?.id, updatedIds);
+    const validUpdates = updates.filter(
+      (u: { id?: unknown; coords?: { lat?: unknown; lng?: unknown } }) =>
+        u &&
+        typeof u.id === "string" &&
+        u.id &&
+        u.coords &&
+        typeof u.coords.lat === "number" &&
+        typeof u.coords.lng === "number" &&
+        Number.isFinite(u.coords.lat) &&
+        Number.isFinite(u.coords.lng)
+    );
+
+    const result = await bulkUpdateLocations(ctx.auth, validUpdates);
+    if (result.succeededIds.length > 0) {
+      await removeClearedLocation(ctx.user?.id, result.succeededIds);
     }
 
     return NextResponse.json({
-      success: true,
+      success: result.failed === 0 && validUpdates.length === updates.length,
       updated: result.success,
-      failed: result.failed,
+      failed: updates.length - result.success,
+      updatedIds: result.succeededIds,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Bulk update failed";

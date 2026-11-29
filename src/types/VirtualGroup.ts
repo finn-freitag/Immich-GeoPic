@@ -31,4 +31,6 @@ export interface AssignToGroupResponse {
     coords?: { lat: number; lng: number } | null;
     estCoords?: { lat: number; lng: number };
   }>;
+  /** Number of photos whose update failed (direct fix only) */
+  failed?: number;
 }

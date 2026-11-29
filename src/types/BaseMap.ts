@@ -6,6 +6,8 @@ export type BaseMap = {
   maxZoom?: number;
   subdomains?: string;
   isDefault?: boolean;
+  /** User id (or "default") of the user who added this custom base map */
+  ownerId?: string;
 };
 
 export type BaseMapPreset = {

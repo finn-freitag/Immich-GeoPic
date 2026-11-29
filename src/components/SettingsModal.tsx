@@ -184,11 +184,12 @@ export default function SettingsModal({
                 <div className={styles.settingText}>
                   <label className={styles.settingLabel} htmlFor="dst-toggle">
                     Auto-detect Camera DST Mismatch
-                    <span className={styles.badge}>Recommended</span>
                   </label>
                   <span className={styles.settingDesc}>
                     When photos shot in summer carry a standard-time winter offset (+01:00) or no offset,
                     automatically calculate using true summer time (UTC+2) to match GPS satellites.
+                    Only enable this if your camera clock was set to summer time without updating its
+                    offset; it shifts photos by one hour from cameras that stay on standard time.
                   </span>
                 </div>
                 <label className={styles.toggleSwitch}>

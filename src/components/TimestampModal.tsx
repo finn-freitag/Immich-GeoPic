@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import styles from "./TimestampModal.module.scss";
 import { ImageItem } from "@/types/ImageItem";
+import { formatInstantWithOffset, getTimezoneForCoords } from "@/lib/timezone";
 import {
   Clock,
   Calendar,
@@ -341,6 +342,23 @@ export default function TimestampModal({
       timestamp: item.newTimestamp,
     }));
 
+    // Payload for Immich: same instants, but expressed in each photo's own time zone
+    // (explicit offset), so Immich keeps the photo's local time instead of switching it to UTC.
+    const photoById = new Map(photos.map((p) => [p.id, p]));
+    const requestUpdates = updates.map((u) => {
+      const photo = photoById.get(u.id);
+      const ms = Date.parse(u.timestamp);
+      if (!photo || Number.isNaN(ms)) return u;
+      const zone =
+        photo.timeZone ||
+        (photo.coords ? getTimezoneForCoords(photo.coords.lat, photo.coords.lng) : null);
+      return {
+        id: u.id,
+        timestamp: formatInstantWithOffset(ms, zone),
+        previousTimestamp: photo.timestamp,
+      };
+    });
+
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -357,7 +375,7 @@ export default function TimestampModal({
       const res = await fetch("/api/images/bulk-timestamp", {
         method: "POST",
         headers,
-        body: JSON.stringify({ updates }),
+        body: JSON.stringify({ updates: requestUpdates }),
       });
 
       if (!res.ok) {
@@ -365,7 +383,21 @@ export default function TimestampModal({
         throw new Error(errJson?.error || `Failed to update timestamps (${res.status})`);
       }
 
-      await onTimestampsUpdated(updates);
+      const data = await res.json().catch(() => null);
+      const updatedIds: string[] | undefined = Array.isArray(data?.updatedIds) ? data.updatedIds : undefined;
+      const succeeded = updatedIds ? new Set(updatedIds) : null;
+      const appliedUpdates = succeeded ? updates.filter((u) => succeeded.has(u.id)) : updates;
+
+      if (appliedUpdates.length > 0) {
+        await onTimestampsUpdated(appliedUpdates);
+      }
+
+      const failedCount = updates.length - appliedUpdates.length;
+      if (failedCount > 0) {
+        throw new Error(
+          `${failedCount} of ${updates.length} photo timestamp(s) could not be updated in Immich.`
+        );
+      }
       onClose();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to apply timestamp changes";

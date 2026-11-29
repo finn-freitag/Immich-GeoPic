@@ -121,6 +121,18 @@ function getItemCoords(img: { coords?: { lat?: number; lng?: number }; estCoords
   return { lat: c.lat, lng: c.lng };
 }
 
+/**
+ * Timestamp to store for a photo in the internal estimated GPX track. Uses the resolved
+ * (time-zone corrected) instant the map sorts by, so the photo lines up exactly with its
+ * internal GPX point instead of being offset by its UTC offset.
+ */
+function getAssignTimestamp(photo: MapDisplayItem): string {
+  if (photo.resolvedTime && photo.resolvedTime > 0) {
+    return new Date(photo.resolvedTime).toISOString();
+  }
+  return photo.timestamp;
+}
+
 function deterministicOffset(id: string, salt: number, scale = 0.001): number {
   let hash = salt;
   for (let i = 0; i < id.length; i++) {
@@ -194,9 +206,71 @@ function computeEstimatedPositions(
   });
 
   // 4. Merge all items and sort chronologically
-  const allItems: MapDisplayItem[] = [...photoItems, ...gpxItems].sort(
-    (a, b) => (a.resolvedTime || 0) - (b.resolvedTime || 0)
-  );
+  const byTime = (a: MapDisplayItem, b: MapDisplayItem) =>
+    (a.resolvedTime || 0) - (b.resolvedTime || 0);
+  let allItems: MapDisplayItem[] = [...photoItems, ...gpxItems].sort(byTime);
+
+  // 4b. Refine the fallback timezone per unlocated photo: use the timezone of the
+  // chronologically nearest located reference (GPX point or geotagged photo) instead of one
+  // global timezone, so trips across timezones resolve correctly. Then re-sort.
+  {
+    const tzCache = new Map<number, string | null>();
+    const tzAt = (idx: number) => {
+      if (!tzCache.has(idx)) {
+        const c = allItems[idx].coords!;
+        tzCache.set(idx, getTimezoneForCoords(c.lat, c.lng));
+      }
+      return tzCache.get(idx)!;
+    };
+    const len = allItems.length;
+    const prevRef = new Int32Array(len);
+    let last = -1;
+    for (let i = 0; i < len; i++) {
+      prevRef[i] = last;
+      if (hasValidCoords(allItems[i])) last = i;
+    }
+    let next = -1;
+    let resorted = false;
+    const updatedTimes = new Map<string, number>();
+    const imageById = new Map(images.map((img) => [img.id, img]));
+    for (let i = len - 1; i >= 0; i--) {
+      const item = allItems[i];
+      if (hasValidCoords(item)) {
+        next = i;
+        continue;
+      }
+      if (item.isGpx) continue;
+      const p = prevRef[i];
+      const t = item.resolvedTime || 0;
+      let refIdx = -1;
+      if (p !== -1 && next !== -1) {
+        refIdx =
+          t - (allItems[p].resolvedTime || 0) <= (allItems[next].resolvedTime || 0) - t
+            ? p
+            : next;
+      } else {
+        refIdx = p !== -1 ? p : next;
+      }
+      if (refIdx === -1) continue;
+      const localTz = tzAt(refIdx);
+      if (!localTz || localTz === fallbackTz) continue;
+      const original = imageById.get(item.id);
+      if (!original) continue;
+      const { estimated: _e, estCoords: _c, ...clean } = original as MapDisplayItem;
+      const refined = resolvePhotoTimeMs(clean, localTz, settings);
+      if (refined !== item.resolvedTime) {
+        updatedTimes.set(item.id, refined);
+        resorted = true;
+      }
+    }
+    if (resorted) {
+      allItems = allItems
+        .map((it) =>
+          updatedTimes.has(it.id) ? { ...it, resolvedTime: updatedTimes.get(it.id)! } : it
+        )
+        .sort(byTime);
+    }
+  }
 
   const n = allItems.length;
 
@@ -1625,7 +1699,7 @@ export default function LeafletGeorefMap(props: Props) {
         headers: getAuthHeaders(),
         body: JSON.stringify({
           groupId: group.id,
-          photos: [{ id: photo.id, timestamp: photo.timestamp, hasCoords: hasValidCoords(photo) }],
+          photos: [{ id: photo.id, timestamp: getAssignTimestamp(photo), hasCoords: hasValidCoords(photo) }],
           applyTo: "all",
         }),
       });
@@ -1636,6 +1710,11 @@ export default function LeafletGeorefMap(props: Props) {
       }
 
       const data = await res.json();
+      if (typeof data.failed === "number" && data.failed > 0) {
+        const msg = `${data.failed} photo location(s) could not be saved to Immich.`;
+        console.error(msg);
+        alert(msg);
+      }
       const updatedMap = new Map<string, { id: string; coords?: { lat: number; lng: number }; estCoords?: { lat: number; lng: number } }>(
         (data.updatedPhotos || []).map((p: any) => [p.id, p])
       );
@@ -1705,7 +1784,7 @@ export default function LeafletGeorefMap(props: Props) {
           groupId: group.id,
           photos: photos.map((p) => ({
             id: p.id,
-            timestamp: p.timestamp,
+            timestamp: getAssignTimestamp(p),
             hasCoords: hasValidCoords(p),
           })),
           applyTo,
@@ -1718,6 +1797,11 @@ export default function LeafletGeorefMap(props: Props) {
       }
 
       const data = await res.json();
+      if (typeof data.failed === "number" && data.failed > 0) {
+        const msg = `${data.failed} photo location(s) could not be saved to Immich.`;
+        console.error(msg);
+        alert(msg);
+      }
       const updatedMap = new Map<string, { id: string; coords?: { lat: number; lng: number }; estCoords?: { lat: number; lng: number } }>(
         (data.updatedPhotos || []).map((p: any) => [p.id, p])
       );
@@ -2001,6 +2085,21 @@ export default function LeafletGeorefMap(props: Props) {
       if (!res.ok) {
         throw new Error(`Failed to bulk fix markers: ${res.status}`);
       }
+      // The update above was applied optimistically; revert photos Immich did not update
+      const result = await res.json().catch(() => null);
+      if (Array.isArray(result?.updatedIds)) {
+        const okIds = new Set<string>(result.updatedIds);
+        const failedIds = new Set(updates.map((u) => u.id).filter((id) => !okIds.has(id)));
+        if (failedIds.size > 0) {
+          const previousById = new Map(previousImages.map((img) => [img.id, img]));
+          updateImages(
+            updated.map((img) => (failedIds.has(img.id) ? previousById.get(img.id) ?? img : img))
+          );
+          const msg = `${failedIds.size} of ${updates.length} photo location(s) could not be saved to Immich.`;
+          console.error(msg);
+          alert(msg);
+        }
+      }
     } catch (err) {
       console.error("Failed to bulk fix markers:", err);
       updateImages(previousImages);
@@ -2103,6 +2202,21 @@ export default function LeafletGeorefMap(props: Props) {
       if (!res.ok) {
         throw new Error(`Failed to move markers to point: ${res.status}`);
       }
+      // The update above was applied optimistically; revert photos Immich did not update
+      const result = await res.json().catch(() => null);
+      if (Array.isArray(result?.updatedIds)) {
+        const okIds = new Set<string>(result.updatedIds);
+        const failedIds = new Set(updates.map((u) => u.id).filter((id) => !okIds.has(id)));
+        if (failedIds.size > 0) {
+          const previousById = new Map(previousImages.map((img) => [img.id, img]));
+          updateImages(
+            updated.map((img) => (failedIds.has(img.id) ? previousById.get(img.id) ?? img : img))
+          );
+          const msg = `${failedIds.size} of ${updates.length} photo location(s) could not be saved to Immich.`;
+          console.error(msg);
+          alert(msg);
+        }
+      }
     } catch (err) {
       console.error("Failed to move markers to point:", err);
       updateImages(previousImages);
@@ -2163,6 +2277,21 @@ export default function LeafletGeorefMap(props: Props) {
       });
       if (!res.ok) {
         throw new Error(`Failed to move selection: ${res.status}`);
+      }
+      // The update above was applied optimistically; revert photos Immich did not update
+      const result = await res.json().catch(() => null);
+      if (Array.isArray(result?.updatedIds)) {
+        const okIds = new Set<string>(result.updatedIds);
+        const failedIds = new Set(updates.map((u) => u.id).filter((id) => !okIds.has(id)));
+        if (failedIds.size > 0) {
+          const previousById = new Map(previousImages.map((img) => [img.id, img]));
+          updateImages(
+            updated.map((img) => (failedIds.has(img.id) ? previousById.get(img.id) ?? img : img))
+          );
+          const msg = `${failedIds.size} of ${updates.length} photo location(s) could not be saved to Immich.`;
+          console.error(msg);
+          alert(msg);
+        }
       }
     } catch (err) {
       console.error("Failed to move selection:", err);
@@ -2256,25 +2385,36 @@ export default function LeafletGeorefMap(props: Props) {
       updateMap.set(u.id, u.timestamp);
     }
 
-    const updated = images.map((img) => {
-      if (updateMap.has(img.id)) {
-        const newTime = updateMap.get(img.id)!;
-        return {
-          ...img,
-          timestamp: newTime,
-          localDateTime: newTime,
-        };
+    // `timestamp` is a UTC instant, while `localDateTime` is the photo's local wall-clock time
+    // (Immich formats it with a "Z" suffix). Shift localDateTime by the same delta as the
+    // instant instead of overwriting it with the UTC value, which would move the photo by
+    // its UTC offset in the time resolution.
+    const applyUpdate = <T extends ImageItem>(img: T): T => {
+      const newTime = updateMap.get(img.id);
+      if (!newTime) return img;
+      const oldMs = Date.parse(img.timestamp);
+      const newMs = Date.parse(newTime);
+      let localDateTime = img.localDateTime || undefined;
+      if (localDateTime && !Number.isNaN(oldMs) && !Number.isNaN(newMs)) {
+        // Treat the wall-clock digits as UTC components so the browser's own time zone
+        // never shifts them, and keep the original style (with or without trailing "Z").
+        const m = localDateTime
+          .trim()
+          .match(/^(\d{4})[-:/](\d{2})[-:/](\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?/);
+        if (m) {
+          const ms = m[7] ? parseInt(m[7].padEnd(3, "0").slice(0, 3), 10) : 0;
+          const wallMs = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], ms);
+          const shifted = new Date(wallMs + (newMs - oldMs)).toISOString();
+          localDateTime = /[Zz]$/.test(localDateTime.trim()) ? shifted : shifted.slice(0, -1);
+        }
       }
-      return img;
-    });
+      return { ...img, timestamp: newTime, localDateTime };
+    };
 
-    updateImages(updated);
+    updateImages(images.map(applyUpdate));
 
     if (selectedImage && updateMap.has(selectedImage.id)) {
-      const newTime = updateMap.get(selectedImage.id)!;
-      setSelectedImage((prev) =>
-        prev ? { ...prev, timestamp: newTime, localDateTime: newTime } : null
-      );
+      setSelectedImage((prev) => (prev ? applyUpdate(prev) : null));
     }
   };
 
@@ -2959,13 +3099,7 @@ export default function LeafletGeorefMap(props: Props) {
             }}
           >
             <img
-              src={`/api/images/${selectedImage.id}/thumbnail?size=preview${
-                props.sessionToken
-                  ? `&token=${encodeURIComponent(props.sessionToken)}`
-                  : typeof window !== "undefined" && localStorage.getItem("geopic_session_token")
-                  ? `&token=${encodeURIComponent(localStorage.getItem("geopic_session_token")!)}`
-                  : ""
-              }`}
+              src={`/api/images/${selectedImage.id}/thumbnail?size=preview`}
               alt={selectedImage.name}
               className={styles.previewImage}
               loading="lazy"
@@ -3274,13 +3408,7 @@ export default function LeafletGeorefMap(props: Props) {
             </div>
             <div className={styles.lightboxImageWrapper}>
               <img
-                src={`/api/images/${selectedImage.id}/thumbnail?size=preview${
-                  props.sessionToken
-                    ? `&token=${encodeURIComponent(props.sessionToken)}`
-                    : typeof window !== "undefined" && localStorage.getItem("geopic_session_token")
-                    ? `&token=${encodeURIComponent(localStorage.getItem("geopic_session_token")!)}`
-                    : ""
-                }`}
+                src={`/api/images/${selectedImage.id}/thumbnail?size=preview`}
                 alt={selectedImage.name}
                 className={styles.lightboxImage}
               />

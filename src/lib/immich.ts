@@ -423,9 +423,10 @@ export async function updateAssetLocation(
 export async function bulkUpdateLocations(
   auth: ImmichAuth,
   updates: Array<{ id: string; coords: { lat: number; lng: number } }>
-): Promise<{ success: number; failed: number }> {
+): Promise<{ success: number; failed: number; succeededIds: string[] }> {
   let success = 0;
   let failed = 0;
+  const succeededIds: string[] = [];
 
   // Concurrently update with small batches
   const batchSize = 5;
@@ -436,6 +437,7 @@ export async function bulkUpdateLocations(
         try {
           await updateAssetLocation(auth, u.id, u.coords);
           success++;
+          succeededIds.push(u.id);
         } catch (err) {
           console.error(`Failed to update asset ${u.id}:`, err);
           failed++;
@@ -444,7 +446,7 @@ export async function bulkUpdateLocations(
     );
   }
 
-  return { success, failed };
+  return { success, failed, succeededIds };
 }
 
 export async function updateAssetDateTime(
@@ -490,9 +492,10 @@ export async function updateAssetDateTime(
 export async function bulkUpdateDateTimes(
   auth: ImmichAuth,
   updates: Array<{ id: string; dateTimeOriginal: string }>
-): Promise<{ success: number; failed: number }> {
+): Promise<{ success: number; failed: number; succeededIds: string[] }> {
   let success = 0;
   let failed = 0;
+  const succeededIds: string[] = [];
 
   // If all updates share the exact same dateTimeOriginal, try a single bulk request first
   const allSameTime =
@@ -515,7 +518,7 @@ export async function bulkUpdateDateTimes(
       });
 
       if (bulkRes.ok) {
-        return { success: updates.length, failed: 0 };
+        return { success: updates.length, failed: 0, succeededIds: updates.map((u) => u.id) };
       }
     } catch {
       // Fallback to batching below
@@ -531,6 +534,7 @@ export async function bulkUpdateDateTimes(
         try {
           await updateAssetDateTime(auth, u.id, u.dateTimeOriginal);
           success++;
+          succeededIds.push(u.id);
         } catch (err) {
           console.error(`Failed to update asset timestamp ${u.id}:`, err);
           failed++;
@@ -539,6 +543,6 @@ export async function bulkUpdateDateTimes(
     );
   }
 
-  return { success, failed };
+  return { success, failed, succeededIds };
 }
 

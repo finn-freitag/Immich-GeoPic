@@ -66,11 +66,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Group with id "${groupId}" not found` }, { status: 404 });
     }
 
+    // Validate photo entries and normalize timestamps to UTC ISO strings
+    const validPhotos = photos
+      .filter((p) => p && typeof p.id === "string" && p.id && typeof p.timestamp === "string")
+      .map((p) => {
+        const ms = Date.parse(p.timestamp);
+        return Number.isNaN(ms) ? null : { ...p, timestamp: new Date(ms).toISOString() };
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+
     // Filter photos based on applyTo option
     const targetPhotos =
       applyTo === "estimatedOnly"
-        ? photos.filter((p) => !p.hasCoords)
-        : photos;
+        ? validPhotos.filter((p) => !p.hasCoords)
+        : validPhotos;
 
     if (targetPhotos.length === 0) {
       const emptyResponse: AssignToGroupResponse = {
@@ -80,8 +89,6 @@ export async function POST(req: NextRequest) {
       };
       return NextResponse.json(emptyResponse);
     }
-
-    const photoIds = targetPhotos.map((p) => p.id);
 
     if (group.directFix) {
       // 1. DIRECT FIX: Save coordinates directly to Immich for each photo
@@ -107,14 +114,19 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Remove these photos from internal_estimated.gpx if they were previously there
-      await removePhotosFromInternalGpx(userId, photoIds);
-      await removeClearedLocation(userId, photoIds);
+      // Remove successfully updated photos from internal_estimated.gpx / cleared list.
+      // Photos whose Immich update failed keep their previous GeoPic state.
+      const succeededIds = updatedPhotos.map((p) => p.id);
+      if (succeededIds.length > 0) {
+        await removePhotosFromInternalGpx(userId, succeededIds);
+        await removeClearedLocation(userId, succeededIds);
+      }
 
       const response: AssignToGroupResponse = {
         success: true,
         directFix: true,
         updatedPhotos,
+        failed: targetPhotos.length - updatedPhotos.length,
       };
       return NextResponse.json(response);
     } else {

@@ -374,3 +374,41 @@ export function formatPhotoDisplayDate(
 
   return "";
 }
+
+/**
+ * True if an ISO-like timestamp string ends with an explicit numeric UTC offset (e.g. +02:00).
+ * "Z" is intentionally not counted: it would make Immich treat the photo as taken in UTC.
+ */
+export function hasExplicitOffset(timestamp: string): boolean {
+  return /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?[+-]\d{2}:?\d{2}$/.test(timestamp.trim());
+}
+
+/**
+ * Formats a UTC instant as an ISO 8601 string in the wall-clock time of the given zone,
+ * with an explicit offset, e.g. "2026-06-06T15:44:53.000+02:00".
+ * `timeZone` may be an IANA name or a fixed offset string ("+01:00"). Falls back to the
+ * runtime's local zone when no usable zone is given.
+ */
+export function formatInstantWithOffset(instantMs: number, timeZone?: string | null): string {
+  let offsetMs: number;
+  const fixed = parseOffsetMs(timeZone);
+  if (fixed !== null) {
+    offsetMs = fixed;
+  } else if (timeZone && timeZone.trim()) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: timeZone.trim() });
+      offsetMs = getTimezoneOffsetForInstant(instantMs, timeZone.trim());
+    } catch {
+      offsetMs = -new Date(instantMs).getTimezoneOffset() * 60000;
+    }
+  } else {
+    offsetMs = -new Date(instantMs).getTimezoneOffset() * 60000;
+  }
+
+  const local = new Date(instantMs + offsetMs).toISOString().slice(0, -1); // drop "Z"
+  const sign = offsetMs < 0 ? "-" : "+";
+  const abs = Math.abs(Math.round(offsetMs / 60000));
+  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mm = String(abs % 60).padStart(2, "0");
+  return `${local}${sign}${hh}:${mm}`;
+}

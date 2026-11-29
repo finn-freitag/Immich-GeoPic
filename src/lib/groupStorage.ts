@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import { getDataDir } from "./settings";
+import { withFileLock } from "./fileLock";
 import { CreateVirtualGroupInput, UpdateVirtualGroupInput, VirtualGroup } from "@/types/VirtualGroup";
 
 function getGroupsDir(userId?: string): string {
@@ -57,7 +58,7 @@ export async function getGroupById(id: string, userId?: string): Promise<Virtual
   return groups.find((g) => g.id === id) || null;
 }
 
-export async function createGroup(
+async function createGroupUnlocked(
   input: CreateVirtualGroupInput,
   userId?: string
 ): Promise<VirtualGroup> {
@@ -90,7 +91,7 @@ export async function createGroup(
   return newGroup;
 }
 
-export async function updateGroup(
+async function updateGroupUnlocked(
   input: UpdateVirtualGroupInput,
   userId?: string
 ): Promise<VirtualGroup> {
@@ -130,7 +131,7 @@ export async function updateGroup(
   return updated;
 }
 
-export async function deleteGroup(id: string, userId?: string): Promise<VirtualGroup[]> {
+async function deleteGroupUnlocked(id: string, userId?: string): Promise<VirtualGroup[]> {
   const groups = await getUserGroups(userId);
   const filtered = groups.filter((g) => g.id !== id);
   if (filtered.length === groups.length) {
@@ -139,4 +140,16 @@ export async function deleteGroup(id: string, userId?: string): Promise<VirtualG
 
   await writeUserGroups(userId, filtered);
   return filtered;
+}
+
+export async function createGroup(input: CreateVirtualGroupInput, userId?: string): Promise<VirtualGroup> {
+  return withFileLock(getGroupsFilePath(userId), () => createGroupUnlocked(input, userId));
+}
+
+export async function updateGroup(input: UpdateVirtualGroupInput, userId?: string): Promise<VirtualGroup> {
+  return withFileLock(getGroupsFilePath(userId), () => updateGroupUnlocked(input, userId));
+}
+
+export async function deleteGroup(id: string, userId?: string): Promise<VirtualGroup[]> {
+  return withFileLock(getGroupsFilePath(userId), () => deleteGroupUnlocked(id, userId));
 }

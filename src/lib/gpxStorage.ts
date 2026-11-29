@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { getDataDir } from "./settings";
 import { GpxPoint, GpxTrackMetadata, GpxTrackWithPoints } from "@/types/GpxTrack";
 import { parseGpxXml } from "./gpx";
+import { withFileLock } from "./fileLock";
 
 function getUserGpxDir(userId?: string): string {
   const userKey = userId || "default";
@@ -99,9 +100,11 @@ export async function saveUserFileTrack(
     isVisible: true,
   };
 
-  const tracks = await getUserTracks(userId);
-  tracks.unshift(metadata);
-  await writeUserTracks(userId, tracks);
+  await withFileLock(getUserTracksFilePath(userId), async () => {
+    const tracks = await getUserTracks(userId);
+    tracks.unshift(metadata);
+    await writeUserTracks(userId, tracks);
+  });
 
   return {
     ...metadata,
@@ -158,11 +161,11 @@ export async function saveUserUrlTrack(
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(trimmedUrl);
-    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-      throw new Error("URL must use HTTP or HTTPS protocol");
-    }
   } catch {
     throw new Error("Invalid GPX URL format");
+  }
+  if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+    throw new Error("URL must use HTTP or HTTPS protocol");
   }
 
   // Download server-side to verify and get initial metadata
@@ -187,9 +190,11 @@ export async function saveUserUrlTrack(
     lastFetchedAt: new Date().toISOString(),
   };
 
-  const tracks = await getUserTracks(userId);
-  tracks.unshift(metadata);
-  await writeUserTracks(userId, tracks);
+  await withFileLock(getUserTracksFilePath(userId), async () => {
+    const tracks = await getUserTracks(userId);
+    tracks.unshift(metadata);
+    await writeUserTracks(userId, tracks);
+  });
 
   return {
     ...metadata,
@@ -222,6 +227,7 @@ export async function updateUserTrack(
     isVisible?: boolean;
   }
 ): Promise<GpxTrackMetadata[]> {
+  return withFileLock(getUserTracksFilePath(userId), async () => {
   const tracks = await getUserTracks(userId);
   const track = tracks.find((t) => t.id === trackId);
   if (!track) {
@@ -246,12 +252,14 @@ export async function updateUserTrack(
 
   await writeUserTracks(userId, tracks);
   return tracks;
+  });
 }
 
 /**
  * Deletes a GPX track for a user (deletes file if type === "file").
  */
 export async function deleteUserTrack(userId: string | undefined, trackId: string): Promise<GpxTrackMetadata[]> {
+  return withFileLock(getUserTracksFilePath(userId), async () => {
   const tracks = await getUserTracks(userId);
   const trackToDelete = tracks.find((t) => t.id === trackId);
   if (!trackToDelete) {
@@ -272,6 +280,7 @@ export async function deleteUserTrack(userId: string | undefined, trackId: strin
 
   await writeUserTracks(userId, updatedTracks);
   return updatedTracks;
+  });
 }
 
 /**
@@ -373,10 +382,45 @@ export async function getVisibleUserTracksWithPoints(userId?: string): Promise<G
   }
 
   if (tracksUpdated) {
-    // Persist updated metadata in background without blocking
-    writeUserTracks(userId, tracks).catch((e) =>
-      console.error("[GeoPic GPX] Error updating URL track metadata:", e)
+    // Persist refreshed URL-track metadata in background without blocking.
+    // Re-read tracks.json under the lock and merge only the fetched fields, so that
+    // edits made while the (slow) downloads were running are not overwritten.
+    const fetchedFields = new Map(
+      visibleTracks
+        .filter((t) => t.type === "url")
+        .map((t) => [
+          t.id,
+          {
+            pointsCount: t.pointsCount,
+            bounds: t.bounds,
+            startTime: t.startTime,
+            endTime: t.endTime,
+            lastFetchedAt: t.lastFetchedAt,
+            fetchError: t.fetchError,
+            timeOffsetMs: t.timeOffsetMs,
+          },
+        ])
     );
+    withFileLock(getUserTracksFilePath(userId), async () => {
+      const fresh = await getUserTracks(userId);
+      let changed = false;
+      for (const t of fresh) {
+        const f = fetchedFields.get(t.id);
+        if (!f) continue;
+        // If the time offset changed meanwhile, the computed start/end times are stale
+        if ((t.timeOffsetMs || 0) !== (f.timeOffsetMs || 0)) continue;
+        t.pointsCount = f.pointsCount;
+        t.bounds = f.bounds;
+        t.startTime = f.startTime;
+        t.endTime = f.endTime;
+        t.lastFetchedAt = f.lastFetchedAt;
+        t.fetchError = f.fetchError;
+        changed = true;
+      }
+      if (changed) {
+        await writeUserTracks(userId, fresh);
+      }
+    }).catch((e) => console.error("[GeoPic GPX] Error updating URL track metadata:", e));
   }
 
   // Load hidden internal estimated GPX track for automatic photo alignment

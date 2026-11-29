@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { bulkUpdateDateTimes } from "@/lib/immich";
 import { resolveAuth } from "@/lib/session";
-import { updatePhotosTimestampInInternalGpx } from "@/lib/internalGpx";
+import { updatePhotosTimestampInInternalGpx, InternalGpxTimestampUpdate } from "@/lib/internalGpx";
+import { hasExplicitOffset } from "@/lib/timezone";
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,15 +20,22 @@ export async function POST(req: NextRequest) {
 
     // Validate and format updates
     const validatedUpdates: Array<{ id: string; dateTimeOriginal: string }> = [];
-    const internalGpxUpdates: Array<{ id: string; timestamp: string }> = [];
+    const internalGpxUpdates: InternalGpxTimestampUpdate[] = [];
 
     for (const u of updates) {
       if (!u.id || !u.timestamp || Number.isNaN(new Date(u.timestamp).getTime())) {
         continue;
       }
       const iso = new Date(u.timestamp).toISOString();
-      validatedUpdates.push({ id: u.id, dateTimeOriginal: iso });
-      internalGpxUpdates.push({ id: u.id, timestamp: iso });
+      // Send the client's string to Immich when it carries an explicit UTC offset, so Immich
+      // keeps the photo's local time zone; otherwise fall back to the UTC ISO string.
+      validatedUpdates.push({ id: u.id, dateTimeOriginal: hasExplicitOffset(u.timestamp) ? u.timestamp : iso });
+      const prevMs = typeof u.previousTimestamp === "string" ? Date.parse(u.previousTimestamp) : NaN;
+      internalGpxUpdates.push(
+        Number.isNaN(prevMs)
+          ? { id: u.id, timestamp: iso }
+          : { id: u.id, deltaMs: Date.parse(iso) - prevMs }
+      );
     }
 
     if (validatedUpdates.length === 0) {
@@ -35,14 +43,17 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await bulkUpdateDateTimes(ctx.auth, validatedUpdates);
-    if (result.success > 0) {
-      await updatePhotosTimestampInInternalGpx(ctx.user?.id, internalGpxUpdates);
+    const succeeded = new Set(result.succeededIds);
+    const succeededGpxUpdates = internalGpxUpdates.filter((u) => succeeded.has(u.id));
+    if (succeededGpxUpdates.length > 0) {
+      await updatePhotosTimestampInInternalGpx(ctx.user?.id, succeededGpxUpdates);
     }
 
     return NextResponse.json({
-      success: true,
+      success: result.failed === 0 && validatedUpdates.length === updates.length,
       updated: result.success,
-      failed: result.failed,
+      failed: updates.length - result.success,
+      updatedIds: result.succeededIds,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Bulk timestamp update failed";

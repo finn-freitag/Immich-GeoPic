@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import { getDataDir } from "./settings";
+import { withFileLock } from "./fileLock";
 
 function getClearedDir(userId?: string): string {
   const userKey = userId || "default";
@@ -58,7 +59,7 @@ async function writeClearedLocationIds(userId: string | undefined, ids: string[]
   }
 }
 
-export async function addClearedLocation(
+async function addClearedLocationUnlocked(
   userId: string | undefined,
   assetIdOrIds: string | string[]
 ): Promise<void> {
@@ -76,7 +77,7 @@ export async function addClearedLocation(
   }
 }
 
-export async function removeClearedLocation(
+async function removeClearedLocationUnlocked(
   userId: string | undefined,
   assetIdOrIds: string | string[]
 ): Promise<void> {
@@ -91,4 +92,12 @@ export async function removeClearedLocation(
   if (changed) {
     await writeClearedLocationIds(userId, Array.from(set));
   }
+}
+
+export async function addClearedLocation(userId: string | undefined, assetIdOrIds: string | string[]): Promise<void> {
+  return withFileLock(getClearedFilePath(userId), () => addClearedLocationUnlocked(userId, assetIdOrIds));
+}
+
+export async function removeClearedLocation(userId: string | undefined, assetIdOrIds: string | string[]): Promise<void> {
+  return withFileLock(getClearedFilePath(userId), () => removeClearedLocationUnlocked(userId, assetIdOrIds));
 }

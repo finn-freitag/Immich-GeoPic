@@ -55,19 +55,10 @@ export default function SelectionGallery({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  // Thumbnail URL builder with auth session token
+  // Thumbnail URL builder (authenticated via the httpOnly session cookie)
   const getThumbnailUrl = useCallback(
-    (id: string) => {
-      const token =
-        sessionToken ||
-        (typeof window !== "undefined"
-          ? localStorage.getItem("geopic_session_token")
-          : null);
-      return `/api/images/${id}/thumbnail?size=thumbnail${
-        token ? `&token=${encodeURIComponent(token)}` : ""
-      }`;
-    },
-    [sessionToken]
+    (id: string) => `/api/images/${id}/thumbnail?size=thumbnail`,
+    []
   );
 
   // Counts by category within the current selection

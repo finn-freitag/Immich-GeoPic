@@ -310,12 +310,9 @@ export default function HeaderBar({
         <div className={styles.userCard}>
           {user && !profileImgError ? (
             <img
-              src={`/api/auth/profile-image?${[
-                user.id ? `userId=${encodeURIComponent(user.id)}` : "",
-                sessionToken ? `token=${encodeURIComponent(sessionToken)}` : "",
-              ]
-                .filter(Boolean)
-                .join("&")}`}
+              src={`/api/auth/profile-image${
+                user.id ? `?userId=${encodeURIComponent(user.id)}` : ""
+              }`}
               alt={user.name}
               className={styles.avatar}
               onError={() => setProfileImgError(true)}

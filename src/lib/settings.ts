@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { BaseMap, BaseMapPreset, DEFAULT_BASEMAP, BASEMAP_PRESETS } from "@/types/BaseMap";
 
 import { AppSettings, DEFAULT_APP_SETTINGS } from "@/types/AppSettings";
+import { withFileLock } from "./fileLock";
 
 export { DEFAULT_BASEMAP, BASEMAP_PRESETS };
 
@@ -110,7 +111,7 @@ export async function getUserBaseMaps(userId?: string): Promise<{
   };
 }
 
-export async function setUserSelectedBaseMap(userId: string | undefined, selectedId: string): Promise<void> {
+async function setUserSelectedBaseMapUnlocked(userId: string | undefined, selectedId: string): Promise<void> {
   const settings = await readSettings();
   const userKey = userId || "default";
 
@@ -133,8 +134,8 @@ export async function setUserSelectedBaseMap(userId: string | undefined, selecte
   await writeSettings(settings);
 }
 
-export async function addCustomBaseMap(
-  baseMap: Omit<BaseMap, "id" | "isDefault">,
+async function addCustomBaseMapUnlocked(
+  baseMap: Omit<BaseMap, "id" | "isDefault" | "ownerId">,
   userId?: string
 ): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
   const trimmedName = (baseMap.name || "").trim();
@@ -163,6 +164,7 @@ export async function addCustomBaseMap(
     maxZoom: typeof baseMap.maxZoom === "number" && baseMap.maxZoom > 0 ? baseMap.maxZoom : 19,
     subdomains: (baseMap.subdomains || "abc").trim(),
     isDefault: false,
+    ownerId: userId || "default",
   };
 
   settings.baseMaps.push(newBaseMap);
@@ -184,7 +186,7 @@ export async function addCustomBaseMap(
   };
 }
 
-export async function deleteCustomBaseMap(
+async function deleteCustomBaseMapUnlocked(
   id: string,
   userId?: string
 ): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
@@ -193,12 +195,19 @@ export async function deleteCustomBaseMap(
   }
 
   const settings = await readSettings();
-  const initialLength = settings.baseMaps.length;
-  settings.baseMaps = settings.baseMaps.filter((b) => b.id !== id);
-
-  if (settings.baseMaps.length === initialLength) {
+  const target = settings.baseMaps.find((b) => b.id === id);
+  if (!target) {
     throw new Error(`Base map with id "${id}" not found`);
   }
+
+  // Base maps are shared between all users; only the user who added one may delete it.
+  // Legacy entries without ownerId remain deletable by anyone.
+  const userKey = userId || "default";
+  if (target.ownerId && target.ownerId !== userKey) {
+    throw new Error("Only the user who added this base map can delete it");
+  }
+
+  settings.baseMaps = settings.baseMaps.filter((b) => b.id !== id);
 
   // If deleted base map was selected by any user, fallback to DEFAULT_BASEMAP.id
   for (const userKey of Object.keys(settings.userSettings)) {
@@ -216,6 +225,44 @@ export async function deleteCustomBaseMap(
   return getUserBaseMaps(userId);
 }
 
+const TIMESPAN_PRESETS = ["1m", "3m", "6m", "1y", "all"] as const;
+
+function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Keeps only known AppSettings keys with values of the correct type.
+ * Unknown keys and invalid values are dropped.
+ */
+export function sanitizeAppSettings(input: unknown): Partial<AppSettings> {
+  const out: Partial<AppSettings> = {};
+  if (!input || typeof input !== "object") return out;
+  const src = input as Record<string, unknown>;
+
+  for (const key of ["autoDetectDstMismatch", "preferGpxTimezone", "strictGpxUtc", "showContinuousPolyline", "confirmBulkLocationUpdates"] as const) {
+    if (typeof src[key] === "boolean") out[key] = src[key] as boolean;
+  }
+  if (typeof src.fallbackTimezone === "string" && src.fallbackTimezone.trim() && isValidTimeZone(src.fallbackTimezone.trim())) {
+    out.fallbackTimezone = src.fallbackTimezone.trim();
+  }
+  if (typeof src.polylineColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(src.polylineColor.trim())) {
+    out.polylineColor = src.polylineColor.trim();
+  }
+  if (typeof src.markerTooltipThreshold === "number" && Number.isFinite(src.markerTooltipThreshold) && src.markerTooltipThreshold >= 0) {
+    out.markerTooltipThreshold = Math.round(src.markerTooltipThreshold);
+  }
+  if (typeof src.defaultTimespanPreset === "string" && (TIMESPAN_PRESETS as readonly string[]).includes(src.defaultTimespanPreset)) {
+    out.defaultTimespanPreset = src.defaultTimespanPreset as AppSettings["defaultTimespanPreset"];
+  }
+  return out;
+}
+
 export async function getAppSettings(userId?: string): Promise<AppSettings> {
   const settings = await readSettings();
   const userKey = userId || "default";
@@ -229,7 +276,7 @@ export async function getAppSettings(userId?: string): Promise<AppSettings> {
   };
 }
 
-export async function updateAppSettings(
+async function updateAppSettingsUnlocked(
   userId: string | undefined,
   partialSettings: Partial<AppSettings>
 ): Promise<AppSettings> {
@@ -240,6 +287,7 @@ export async function updateAppSettings(
     settings.userSettings[userKey] = {};
   }
 
+  partialSettings = sanitizeAppSettings(partialSettings);
   const current = settings.userSettings[userKey].appSettings || {};
   const updated = {
     ...current,
@@ -260,3 +308,19 @@ export async function updateAppSettings(
   return getAppSettings(userId);
 }
 
+
+export async function setUserSelectedBaseMap(userId: string | undefined, selectedId: string): Promise<void> {
+  return withFileLock(getSettingsFilePath(), () => setUserSelectedBaseMapUnlocked(userId, selectedId));
+}
+
+export async function addCustomBaseMap(baseMap: Omit<BaseMap, "id" | "isDefault" | "ownerId">, userId?: string): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
+  return withFileLock(getSettingsFilePath(), () => addCustomBaseMapUnlocked(baseMap, userId));
+}
+
+export async function deleteCustomBaseMap(id: string, userId?: string): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
+  return withFileLock(getSettingsFilePath(), () => deleteCustomBaseMapUnlocked(id, userId));
+}
+
+export async function updateAppSettings(userId: string | undefined, partialSettings: Partial<AppSettings>): Promise<AppSettings> {
+  return withFileLock(getSettingsFilePath(), () => updateAppSettingsUnlocked(userId, partialSettings));
+}

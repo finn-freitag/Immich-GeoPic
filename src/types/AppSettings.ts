@@ -1,6 +1,6 @@
 export interface AppSettings {
   // Timezone & DST
-  autoDetectDstMismatch: boolean; // default: true
+  autoDetectDstMismatch: boolean; // default: false (misfires for cameras that stay on standard time year-round)
   preferGpxTimezone: boolean; // default: true
   strictGpxUtc: boolean; // default: true
   fallbackTimezone: string; // default: "Europe/Berlin"
@@ -16,7 +16,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  autoDetectDstMismatch: true,
+  autoDetectDstMismatch: false,
   preferGpxTimezone: true,
   strictGpxUtc: true,
   fallbackTimezone: "Europe/Berlin",

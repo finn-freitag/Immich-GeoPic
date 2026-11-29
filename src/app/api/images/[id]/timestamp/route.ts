@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { updateAssetDateTime } from "@/lib/immich";
 import { resolveAuth } from "@/lib/session";
 import { updatePhotosTimestampInInternalGpx } from "@/lib/internalGpx";
+import { hasExplicitOffset } from "@/lib/timezone";
 
 export async function POST(
   req: NextRequest,
@@ -15,15 +16,20 @@ export async function POST(
 
     const { id } = await params;
     const body = await req.json();
-    const { timestamp } = body;
+    const { timestamp, previousTimestamp } = body;
 
     if (!timestamp || typeof timestamp !== "string" || Number.isNaN(new Date(timestamp).getTime())) {
       return NextResponse.json({ error: "Invalid timestamp" }, { status: 400 });
     }
 
     const isoTimestamp = new Date(timestamp).toISOString();
-    await updateAssetDateTime(ctx.auth, id, isoTimestamp);
-    await updatePhotosTimestampInInternalGpx(ctx.user?.id, [{ id, timestamp: isoTimestamp }]);
+    await updateAssetDateTime(ctx.auth, id, hasExplicitOffset(timestamp) ? timestamp : isoTimestamp);
+    const prevMs = typeof previousTimestamp === "string" ? Date.parse(previousTimestamp) : NaN;
+    await updatePhotosTimestampInInternalGpx(ctx.user?.id, [
+      Number.isNaN(prevMs)
+        ? { id, timestamp: isoTimestamp }
+        : { id, deltaMs: Date.parse(isoTimestamp) - prevMs },
+    ]);
 
     return NextResponse.json({
       success: true,

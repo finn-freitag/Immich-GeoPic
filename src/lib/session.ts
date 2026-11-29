@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ImmichAuth, ImmichUser } from "./immich";
 import crypto from "crypto";
+import fsSync from "fs";
+import path from "path";
+import { getDataDir } from "./settings";
 
 export const SESSION_COOKIE_NAME = "geopic_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -25,11 +28,65 @@ if (!globalSessions._geopic_sessions) {
 
 const sessionStore = globalSessions._geopic_sessions;
 
+/*
+ * Sessions are persisted to <data>/sessions.json (mode 0600) so that container restarts
+ * do not log every user out. The file contains Immich access tokens and therefore must
+ * stay inside the private data volume.
+ */
+function getSessionsFilePath(): string {
+  return path.join(getDataDir(), "sessions.json");
+}
+
+const globalSessionFlags = globalThis as unknown as { _geopic_sessions_loaded?: boolean };
+
+function loadPersistedSessions(): void {
+  if (globalSessionFlags._geopic_sessions_loaded) return;
+  globalSessionFlags._geopic_sessions_loaded = true;
+  try {
+    const raw = fsSync.readFileSync(getSessionsFilePath(), "utf-8");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const now = Date.now();
+    for (const s of parsed as ServerSession[]) {
+      if (s && typeof s.id === "string" && typeof s.immichToken === "string" && s.expiresAt > now) {
+        sessionStore.set(s.id, s);
+      }
+    }
+  } catch {
+    // no persisted sessions yet
+  }
+}
+
+function persistSessions(): void {
+  const filePath = getSessionsFilePath();
+  const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+  try {
+    const now = Date.now();
+    for (const [id, s] of sessionStore) {
+      if (s.expiresAt <= now) sessionStore.delete(id);
+    }
+    fsSync.mkdirSync(getDataDir(), { recursive: true });
+    fsSync.writeFileSync(tempPath, JSON.stringify(Array.from(sessionStore.values())), {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+    fsSync.renameSync(tempPath, filePath);
+  } catch (err) {
+    try {
+      fsSync.unlinkSync(tempPath);
+    } catch {
+      // ignore
+    }
+    console.error("[GeoPic Auth] Failed to persist sessions:", err);
+  }
+}
+
 export function isApiKeyMode(): boolean {
   return !!process.env.IMMICH_API_KEY && process.env.IMMICH_API_KEY.trim().length > 0;
 }
 
 export function createSession(immichToken: string, user: ImmichUser, immichUrl?: string): string {
+  loadPersistedSessions();
   const sessionId = crypto.randomUUID();
   const now = Date.now();
 
@@ -41,16 +98,19 @@ export function createSession(immichToken: string, user: ImmichUser, immichUrl?:
     createdAt: now,
     expiresAt: now + SESSION_TTL_MS,
   });
+  persistSessions();
 
   return sessionId;
 }
 
 export function getSession(sessionId: string): ServerSession | null {
+  loadPersistedSessions();
   const session = sessionStore.get(sessionId);
   if (!session) return null;
 
   if (Date.now() > session.expiresAt) {
     sessionStore.delete(sessionId);
+    persistSessions();
     return null;
   }
 
@@ -58,9 +118,11 @@ export function getSession(sessionId: string): ServerSession | null {
 }
 
 export function deleteSession(sessionId: string): { immichToken: string; immichUrl?: string } | null {
+  loadPersistedSessions();
   const session = sessionStore.get(sessionId);
   if (session) {
     sessionStore.delete(sessionId);
+    persistSessions();
     return { immichToken: session.immichToken, immichUrl: session.immichUrl };
   }
   return null;
@@ -95,10 +157,8 @@ export async function resolveAuth(req: NextRequest): Promise<AuthContext | null>
     sessionId = req.cookies.get(SESSION_COOKIE_NAME)?.value ?? null;
   }
 
-  // 3. Try query parameter (useful for <img> tags)
-  if (!sessionId) {
-    sessionId = req.nextUrl.searchParams.get("token") ?? null;
-  }
+  // Note: session ids are intentionally NOT accepted from query parameters, since URLs end up
+  // in proxy/access logs and browser history. <img> requests authenticate via the cookie.
 
   if (!sessionId) {
     return null;
