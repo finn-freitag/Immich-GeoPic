@@ -30,8 +30,18 @@ export type ImmichAsset = {
   } | null;
 };
 
+/**
+ * True when IMMICH_URL is set in the environment. The Immich server is then fixed:
+ * user-supplied URLs are ignored, so the server can't be used to send requests
+ * to arbitrary hosts (SSRF).
+ */
+export function isImmichUrlFixed(): boolean {
+  return !!process.env.IMMICH_URL && process.env.IMMICH_URL.trim().length > 0;
+}
+
 export function getImmichUrl(customUrl?: string): string {
-  let url = customUrl || process.env.IMMICH_URL || "http://localhost:2283";
+  const configured = isImmichUrlFixed() ? process.env.IMMICH_URL : undefined;
+  let url = configured || customUrl || "http://localhost:2283";
   url = url.trim().replace(/\/+$/, "");
   if (url.endsWith("/api")) {
     url = url.slice(0, -4).replace(/\/+$/, "");

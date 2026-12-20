@@ -14,24 +14,27 @@ export type LoginModalProps = {
 
 export default function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
   const [serverUrl, setServerUrl] = useState("");
+  const [serverUrlFixed, setServerUrlFixed] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("geopic_immich_url");
-      if (saved) {
-        setServerUrl(saved);
-        return;
-      }
-    }
-
     fetch("/api/auth/login")
       .then((res) => res.json())
       .then((data) => {
-        if (data.defaultServerUrl) {
+        // Server URL is set via IMMICH_URL: no custom URL can be chosen
+        if (data.serverUrlFixed) {
+          setServerUrlFixed(true);
+          return;
+        }
+        setServerUrlFixed(false);
+        const saved =
+          typeof window !== "undefined" ? localStorage.getItem("geopic_immich_url") : null;
+        if (saved) {
+          setServerUrl(saved);
+        } else if (data.defaultServerUrl) {
           setServerUrl((prev) => (prev ? prev : data.defaultServerUrl));
         }
       })
@@ -46,7 +49,7 @@ export default function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) 
     setLoading(true);
 
     try {
-      const cleanServerUrl = serverUrl.trim();
+      const cleanServerUrl = serverUrlFixed ? "" : serverUrl.trim();
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -93,23 +96,25 @@ export default function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) 
             </div>
           )}
 
-          <div className={styles.field}>
-            <label className={styles.label}>Immich Server URL</label>
-            <div className={styles.inputWrapper}>
-              <Server size={16} className={styles.inputIcon} />
-              <input
-                type="text"
-                className={styles.input}
-                placeholder="http://192.168.10.124:2283"
-                value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                disabled={loading}
-              />
+          {!serverUrlFixed && (
+            <div className={styles.field}>
+              <label className={styles.label}>Immich Server URL</label>
+              <div className={styles.inputWrapper}>
+                <Server size={16} className={styles.inputIcon} />
+                <input
+                  type="text"
+                  className={styles.input}
+                  placeholder="http://192.168.10.124:2283"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  disabled={loading}
+                />
+              </div>
+              <span className={styles.helperText}>
+                IP address or domain of your Immich instance (e.g. http://192.168.10.124:2283)
+              </span>
             </div>
-            <span className={styles.helperText}>
-              IP address or domain of your Immich instance (e.g. http://192.168.10.124:2283)
-            </span>
-          </div>
+          )}
 
           <div className={styles.field}>
             <label className={styles.label}>Immich Email</label>

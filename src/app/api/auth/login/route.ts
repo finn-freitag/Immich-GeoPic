@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getImmichUrl, loginToImmich } from "@/lib/immich";
+import { getImmichUrl, isImmichUrlFixed, loginToImmich } from "@/lib/immich";
 import { attachSessionCookie, createSession, isApiKeyMode } from "@/lib/session";
 
 export async function GET() {
+  const serverUrlFixed = isImmichUrlFixed();
   return NextResponse.json({
-    defaultServerUrl: getImmichUrl(),
+    // Don't reveal the configured (possibly internal) URL to unauthenticated clients
+    defaultServerUrl: serverUrlFixed ? undefined : getImmichUrl(),
+    serverUrlFixed,
     isApiKeyMode: isApiKeyMode(),
   });
 }
@@ -28,7 +31,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { accessToken, user, immichUrl } = await loginToImmich(email, password, serverUrl);
+    const { accessToken, user, immichUrl } = await loginToImmich(
+      email,
+      password,
+      isImmichUrlFixed() ? undefined : serverUrl
+    );
     const sessionId = createSession(accessToken, user, immichUrl);
 
     console.log(

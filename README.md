@@ -70,15 +70,33 @@ Then open [http://localhost:3000](http://localhost:3000).
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `IMMICH_URL` | `http://localhost:2283` | Immich server URL. Used as the default on the login screen. A trailing `/api` is stripped. |
-| `IMMICH_API_KEY` | – | If set, GeoPic runs without a login and acts as the key's owner. Leave empty to let users sign in with their Immich account. |
+| `IMMICH_URL` | – | Immich server URL. A trailing `/api` is stripped. If set, GeoPic only ever talks to this server and the login screen has no server URL field (see below). If empty, users enter the URL on the login screen (prefilled with `http://localhost:2283`). |
+| `IMMICH_API_KEY` | – | If set, GeoPic runs without a login and acts as the key's owner. Leave empty to let users sign in with their Immich account. See [API key permissions](#api-key-permissions). |
 | `GEOPIC_DATA_DIR` | `./data` (`/app/data` in Docker) | Where GeoPic stores its data. |
 | `COOKIE_SECURE` | `false` | Force the `Secure` flag on the session cookie. It is set automatically when GeoPic is reached over HTTPS or via a proxy sending `X-Forwarded-Proto: https`. |
 
 ### Authentication modes
 
 1. **API key mode** (`IMMICH_API_KEY` set): no login. Anyone who can reach GeoPic can read and edit the key owner's library, so only use this on a trusted network or behind your own authentication.
-2. **Login mode** (`IMMICH_API_KEY` empty): users sign in with their Immich email and password. The server URL can be changed on the login screen. Sessions last 30 days.
+2. **Login mode** (`IMMICH_API_KEY` empty): users sign in with their Immich email and password. Sessions last 30 days.
+
+### Fixed Immich URL
+
+When `IMMICH_URL` is set, the server URL is fixed: the login screen shows no server URL field, any URL sent by a client is ignored, and the configured URL isn't exposed to the browser. This keeps GeoPic from being used to send requests to arbitrary hosts on your network (SSRF). Set `IMMICH_URL` for every deployment that is reachable by people you don't fully trust.
+
+Only if `IMMICH_URL` is empty does the login screen offer a field to enter a custom Immich server URL.
+
+### API key permissions
+
+In Immich, create the key under **Account Settings → API Keys**. You can grant **All** permissions, or restrict the key to the ones GeoPic needs:
+
+| Permission | Used for |
+| --- | --- |
+| `asset.read` | Searching photos and reading their metadata (time, location, camera) |
+| `asset.view` | Loading thumbnails and previews |
+| `asset.update` | Saving locations and capture times |
+| `user.read` | Showing the key owner's name and email |
+| `userProfileImage.read` | Showing the key owner's profile picture (optional) |
 
 ### Stored data
 
