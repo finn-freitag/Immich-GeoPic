@@ -64,6 +64,32 @@ export function getAuthHeaders(auth: ImmichAuth): Record<string, string> {
   return headers;
 }
 
+const updateMethodCache = new Map<string, "PUT" | "PATCH">();
+
+/**
+ * Immich 4 replaced `PUT` with `PATCH` for asset updates, older servers only know `PUT`.
+ * Pick the method from the server version and cache it for a few minutes per server.
+ */
+async function getAssetUpdateMethod(baseUrl: string): Promise<"PUT" | "PATCH"> {
+  const cached = updateMethodCache.get(baseUrl);
+  if (cached) return cached;
+
+  const res = await fetch(`${baseUrl}/api/server/version`, {
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to read Immich server version (${res.status})`);
+  }
+  const { major } = await res.json();
+  const method = Number(major) >= 4 ? "PATCH" : "PUT";
+
+  updateMethodCache.set(baseUrl, method);
+  // Forget after five minutes, so an upgraded Immich server is picked up without a restart
+  setTimeout(() => updateMethodCache.delete(baseUrl), 5 * 60 * 1000).unref?.();
+
+  return method;
+}
+
 export async function loginToImmich(
   email: string,
   password: string,
@@ -300,8 +326,10 @@ export async function searchAssets(
   const maxAssets = 50000;
   if (!params.page) {
     let currentPage = 1;
+    // Newer servers return an opaque cursor, which replaces the deprecated page number
+    let cursor: string | null = data?.assets?.nextCursor ?? null;
     const nextPageIndicator = data?.assets?.nextPage ?? data?.nextPage ?? null;
-    let hasMore = nextPageIndicator != null || items.length === pageSize;
+    let hasMore = cursor != null || nextPageIndicator != null || items.length === pageSize;
 
     while (hasMore && items.length < maxAssets) {
       currentPage++;
@@ -312,7 +340,11 @@ export async function searchAssets(
             ...getAuthHeaders(auth),
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ ...bodyPayload, page: currentPage }),
+          body: JSON.stringify(
+            cursor
+              ? { ...bodyPayload, page: undefined, cursor }
+              : { ...bodyPayload, page: currentPage }
+          ),
         });
 
         if (!nextRes.ok) {
@@ -330,7 +362,10 @@ export async function searchAssets(
           nextItems = nextData;
         }
 
-        if (nextItems.length === 0) {
+        const usedCursor = cursor != null;
+        cursor = nextData?.assets?.nextCursor ?? null;
+
+        if (nextItems.length === 0 && !cursor) {
           break;
         }
 
@@ -340,7 +375,9 @@ export async function searchAssets(
         // 1. Explicit nextPage property returned by Immich
         // 2. Or exactly a full page (1,000 items) returned, indicating more may follow
         const next = nextData?.assets?.nextPage ?? nextData?.nextPage ?? null;
-        if (next != null) {
+        if (usedCursor) {
+          hasMore = cursor != null;
+        } else if (next != null) {
           hasMore = true;
         } else if (nextItems.length === pageSize) {
           hasMore = true;
@@ -392,12 +429,13 @@ export async function updateAssetLocation(
   }
 
   const baseUrl = getImmichUrl(auth.baseUrl);
+  const method = await getAssetUpdateMethod(baseUrl);
   const latitude = coords.lat;
   const longitude = coords.lng;
 
-  // Direct single asset endpoint PUT /api/assets/:id is primary in Immich
+  // The single asset endpoint /api/assets/:id is primary in Immich
   const singleRes = await fetch(`${baseUrl}/api/assets/${assetId}`, {
-    method: "PUT",
+    method,
     headers: {
       ...getAuthHeaders(auth),
       "Content-Type": "application/json",
@@ -410,9 +448,9 @@ export async function updateAssetLocation(
 
   if (singleRes.ok) return;
 
-  // Fallback to bulk update endpoint PUT /api/assets if needed
+  // Fallback to bulk update endpoint /api/assets if needed
   const bulkRes = await fetch(`${baseUrl}/api/assets`, {
-    method: "PUT",
+    method,
     headers: {
       ...getAuthHeaders(auth),
       "Content-Type": "application/json",
@@ -465,10 +503,11 @@ export async function updateAssetDateTime(
   dateTimeOriginal: string
 ): Promise<void> {
   const baseUrl = getImmichUrl(auth.baseUrl);
+  const method = await getAssetUpdateMethod(baseUrl);
 
-  // Try bulk update endpoint PUT /api/assets first
+  // Try bulk update endpoint /api/assets first
   const bulkRes = await fetch(`${baseUrl}/api/assets`, {
-    method: "PUT",
+    method,
     headers: {
       ...getAuthHeaders(auth),
       "Content-Type": "application/json",
@@ -481,9 +520,9 @@ export async function updateAssetDateTime(
 
   if (bulkRes.ok) return;
 
-  // Fallback to single asset endpoint PUT /api/assets/:id
+  // Fallback to single asset endpoint /api/assets/:id
   const singleRes = await fetch(`${baseUrl}/api/assets/${assetId}`, {
-    method: "PUT",
+    method,
     headers: {
       ...getAuthHeaders(auth),
       "Content-Type": "application/json",
@@ -516,7 +555,7 @@ export async function bulkUpdateDateTimes(
     try {
       const baseUrl = getImmichUrl(auth.baseUrl);
       const bulkRes = await fetch(`${baseUrl}/api/assets`, {
-        method: "PUT",
+        method: await getAssetUpdateMethod(baseUrl),
         headers: {
           ...getAuthHeaders(auth),
           "Content-Type": "application/json",
