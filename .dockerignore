@@ -1,0 +1,16 @@
+# Private runtime data (sessions.json holds Immich access tokens), GPS tracks and secrets
+data
+geopic-data
+*.gpx
+.env*
+!.env.example
+
+# Rebuilt inside the image
+node_modules
+.next
+*.tsbuildinfo
+
+# Not needed for the build
+.git
+.github
+scratch
