@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ImmichAuth, ImmichUser } from "./immich";
+import { getImmichUrl, ImmichAuth, ImmichUser, isImmichUrlFixed, isImmichUrlMissing } from "./immich";
 import crypto from "crypto";
 import fsSync from "fs";
 import path from "path";
 import { getDataDir } from "./settings";
+import { API_KEY_USER_ID, isValidImmichUserId } from "./userId";
 
 export const SESSION_COOKIE_NAME = "geopic_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -103,6 +104,15 @@ export function createSession(immichToken: string, user: ImmichUser, immichUrl?:
   return sessionId;
 }
 
+/**
+ * A session only counts if it was created by the configured Immich server. Otherwise sessions
+ * from a server that a visitor chose earlier, with whatever user id it reported, would stay valid.
+ */
+function isTrustedSession(session: ServerSession): boolean {
+  if (!isValidImmichUserId(session.user?.id) || isImmichUrlMissing()) return false;
+  return !isImmichUrlFixed() || session.immichUrl === getImmichUrl();
+}
+
 export function getSession(sessionId: string): ServerSession | null {
   loadPersistedSessions();
   const session = sessionStore.get(sessionId);
@@ -113,6 +123,8 @@ export function getSession(sessionId: string): ServerSession | null {
     persistSessions();
     return null;
   }
+
+  if (!isTrustedSession(session)) return null;
 
   return session;
 }
@@ -131,6 +143,8 @@ export function deleteSession(sessionId: string): { immichToken: string; immichU
 export type AuthContext = {
   auth: ImmichAuth;
   user?: ImmichUser;
+  /** Key under which this user's GeoPic data is stored */
+  userId: string;
   mode: "apikey" | "login";
   sessionId?: string;
 };
@@ -140,6 +154,7 @@ export async function resolveAuth(req: NextRequest): Promise<AuthContext | null>
   if (isApiKeyMode()) {
     return {
       auth: { apiKey: process.env.IMMICH_API_KEY!.trim() },
+      userId: API_KEY_USER_ID,
       mode: "apikey",
     };
   }
@@ -172,6 +187,7 @@ export async function resolveAuth(req: NextRequest): Promise<AuthContext | null>
   return {
     auth: { token: session.immichToken, baseUrl: session.immichUrl },
     user: session.user,
+    userId: session.user.id,
     mode: "login",
     sessionId: session.id,
   };

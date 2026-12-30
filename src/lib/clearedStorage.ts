@@ -3,17 +3,18 @@ import path from "path";
 import crypto from "crypto";
 import { getDataDir } from "./settings";
 import { withFileLock } from "./fileLock";
+import { toStorageKey } from "./userId";
 
-function getClearedDir(userId?: string): string {
-  const userKey = userId || "default";
+function getClearedDir(userId: string): string {
+  const userKey = toStorageKey(userId);
   return path.join(getDataDir(), "cleared", userKey);
 }
 
-function getClearedFilePath(userId?: string): string {
+function getClearedFilePath(userId: string): string {
   return path.join(getClearedDir(userId), "cleared_locations.json");
 }
 
-export async function getClearedLocations(userId?: string): Promise<Set<string>> {
+export async function getClearedLocations(userId: string): Promise<Set<string>> {
   const filePath = getClearedFilePath(userId);
   try {
     const raw = await fs.readFile(filePath, "utf-8");
@@ -35,7 +36,7 @@ export async function getClearedLocations(userId?: string): Promise<Set<string>>
   }
 }
 
-async function writeClearedLocationIds(userId: string | undefined, ids: string[]): Promise<void> {
+async function writeClearedLocationIds(userId: string, ids: string[]): Promise<void> {
   const dir = getClearedDir(userId);
   const filePath = getClearedFilePath(userId);
   const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
@@ -60,7 +61,7 @@ async function writeClearedLocationIds(userId: string | undefined, ids: string[]
 }
 
 async function addClearedLocationUnlocked(
-  userId: string | undefined,
+  userId: string,
   assetIdOrIds: string | string[]
 ): Promise<void> {
   const set = await getClearedLocations(userId);
@@ -78,7 +79,7 @@ async function addClearedLocationUnlocked(
 }
 
 async function removeClearedLocationUnlocked(
-  userId: string | undefined,
+  userId: string,
   assetIdOrIds: string | string[]
 ): Promise<void> {
   const set = await getClearedLocations(userId);
@@ -94,10 +95,10 @@ async function removeClearedLocationUnlocked(
   }
 }
 
-export async function addClearedLocation(userId: string | undefined, assetIdOrIds: string | string[]): Promise<void> {
+export async function addClearedLocation(userId: string, assetIdOrIds: string | string[]): Promise<void> {
   return withFileLock(getClearedFilePath(userId), () => addClearedLocationUnlocked(userId, assetIdOrIds));
 }
 
-export async function removeClearedLocation(userId: string | undefined, assetIdOrIds: string | string[]): Promise<void> {
+export async function removeClearedLocation(userId: string, assetIdOrIds: string | string[]): Promise<void> {
   return withFileLock(getClearedFilePath(userId), () => removeClearedLocationUnlocked(userId, assetIdOrIds));
 }

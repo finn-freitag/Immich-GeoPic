@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const userId = ctx.user?.id || (ctx.mode === "apikey" ? "default" : undefined);
+    const { userId } = ctx;
 
     const body: AssignToGroupRequest = await req.json();
     const { groupId, photos, applyTo } = body;

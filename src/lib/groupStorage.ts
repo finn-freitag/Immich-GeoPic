@@ -3,18 +3,19 @@ import path from "path";
 import crypto from "crypto";
 import { getDataDir } from "./settings";
 import { withFileLock } from "./fileLock";
+import { toStorageKey } from "./userId";
 import { CreateVirtualGroupInput, UpdateVirtualGroupInput, VirtualGroup } from "@/types/VirtualGroup";
 
-function getGroupsDir(userId?: string): string {
-  const userKey = userId || "default";
+function getGroupsDir(userId: string): string {
+  const userKey = toStorageKey(userId);
   return path.join(getDataDir(), "groups", userKey);
 }
 
-function getGroupsFilePath(userId?: string): string {
+function getGroupsFilePath(userId: string): string {
   return path.join(getGroupsDir(userId), "groups.json");
 }
 
-export async function getUserGroups(userId?: string): Promise<VirtualGroup[]> {
+export async function getUserGroups(userId: string): Promise<VirtualGroup[]> {
   const filePath = getGroupsFilePath(userId);
   try {
     const raw = await fs.readFile(filePath, "utf-8");
@@ -25,7 +26,7 @@ export async function getUserGroups(userId?: string): Promise<VirtualGroup[]> {
   }
 }
 
-async function writeUserGroups(userId: string | undefined, groups: VirtualGroup[]): Promise<void> {
+async function writeUserGroups(userId: string, groups: VirtualGroup[]): Promise<void> {
   const dir = getGroupsDir(userId);
   const filePath = getGroupsFilePath(userId);
   const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
@@ -53,14 +54,14 @@ async function writeUserGroups(userId: string | undefined, groups: VirtualGroup[
   }
 }
 
-export async function getGroupById(id: string, userId?: string): Promise<VirtualGroup | null> {
+export async function getGroupById(id: string, userId: string): Promise<VirtualGroup | null> {
   const groups = await getUserGroups(userId);
   return groups.find((g) => g.id === id) || null;
 }
 
 async function createGroupUnlocked(
   input: CreateVirtualGroupInput,
-  userId?: string
+  userId: string
 ): Promise<VirtualGroup> {
   const name = (input.name || "").trim();
   if (!name) {
@@ -93,7 +94,7 @@ async function createGroupUnlocked(
 
 async function updateGroupUnlocked(
   input: UpdateVirtualGroupInput,
-  userId?: string
+  userId: string
 ): Promise<VirtualGroup> {
   const groups = await getUserGroups(userId);
   const index = groups.findIndex((g) => g.id === input.id);
@@ -131,7 +132,7 @@ async function updateGroupUnlocked(
   return updated;
 }
 
-async function deleteGroupUnlocked(id: string, userId?: string): Promise<VirtualGroup[]> {
+async function deleteGroupUnlocked(id: string, userId: string): Promise<VirtualGroup[]> {
   const groups = await getUserGroups(userId);
   const filtered = groups.filter((g) => g.id !== id);
   if (filtered.length === groups.length) {
@@ -142,14 +143,14 @@ async function deleteGroupUnlocked(id: string, userId?: string): Promise<Virtual
   return filtered;
 }
 
-export async function createGroup(input: CreateVirtualGroupInput, userId?: string): Promise<VirtualGroup> {
+export async function createGroup(input: CreateVirtualGroupInput, userId: string): Promise<VirtualGroup> {
   return withFileLock(getGroupsFilePath(userId), () => createGroupUnlocked(input, userId));
 }
 
-export async function updateGroup(input: UpdateVirtualGroupInput, userId?: string): Promise<VirtualGroup> {
+export async function updateGroup(input: UpdateVirtualGroupInput, userId: string): Promise<VirtualGroup> {
   return withFileLock(getGroupsFilePath(userId), () => updateGroupUnlocked(input, userId));
 }
 
-export async function deleteGroup(id: string, userId?: string): Promise<VirtualGroup[]> {
+export async function deleteGroup(id: string, userId: string): Promise<VirtualGroup[]> {
   return withFileLock(getGroupsFilePath(userId), () => deleteGroupUnlocked(id, userId));
 }

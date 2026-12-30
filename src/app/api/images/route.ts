@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
       ? items
       : items.filter((asset) => isAssetInDateRange(asset, startDate, endDate));
 
-    const clearedSet = await getClearedLocations(ctx.user?.id);
+    const clearedSet = await getClearedLocations(ctx.userId);
 
     const images: ImageItem[] = filteredItems.map((asset) => {
       const timestamp =

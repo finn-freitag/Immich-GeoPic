@@ -20,8 +20,8 @@ export async function POST(
 
     // Remove coordinates: clear within GeoPic and remove from internal GPX if present
     if (coords === null || coords === undefined) {
-      await addClearedLocation(ctx.user?.id, id);
-      await removePhotosFromInternalGpx(ctx.user?.id, [id]);
+      await addClearedLocation(ctx.userId, id);
+      await removePhotosFromInternalGpx(ctx.userId, [id]);
       return NextResponse.json({ success: true });
     }
 
@@ -35,7 +35,7 @@ export async function POST(
     }
 
     await updateAssetLocation(ctx.auth, id, coords);
-    await removeClearedLocation(ctx.user?.id, id);
+    await removeClearedLocation(ctx.userId, id);
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to update location";

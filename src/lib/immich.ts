@@ -1,3 +1,5 @@
+import { isValidImmichUserId } from "./userId";
+
 export type ImmichAuth = {
   token?: string;
   apiKey?: string;
@@ -39,7 +41,22 @@ export function isImmichUrlFixed(): boolean {
   return !!process.env.IMMICH_URL && process.env.IMMICH_URL.trim().length > 0;
 }
 
+export const IMMICH_URL_MISSING_MESSAGE =
+  "IMMICH_URL is not set. Set it to the URL of your Immich server (e.g. http://immich-server:2283) and restart GeoPic.";
+
+/**
+ * True when IMMICH_URL is required but not set. Only local development (`npm run dev`) works
+ * without it: whoever chooses the server also controls which user it reports, so letting
+ * visitors choose would give them access to other users' data.
+ */
+export function isImmichUrlMissing(): boolean {
+  return process.env.NODE_ENV === "production" && !isImmichUrlFixed();
+}
+
 export function getImmichUrl(customUrl?: string): string {
+  if (isImmichUrlMissing()) {
+    throw new Error(IMMICH_URL_MISSING_MESSAGE);
+  }
   const configured = isImmichUrlFixed() ? process.env.IMMICH_URL : undefined;
   let url = configured || customUrl || "http://localhost:2283";
   url = url.trim().replace(/\/+$/, "");
@@ -144,10 +161,15 @@ export async function loginToImmich(
   }
 
   const data = await res.json();
+  const userId = data.userId || data.id;
+  if (typeof data.accessToken !== "string" || !data.accessToken || !isValidImmichUserId(userId)) {
+    throw new Error("Immich returned an invalid login response");
+  }
+
   return {
     accessToken: data.accessToken,
     user: {
-      id: data.userId || data.id,
+      id: userId,
       email: data.userEmail || email,
       name: data.name || email.split("@")[0],
       profileImagePath: data.profileImagePath,

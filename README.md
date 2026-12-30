@@ -70,7 +70,7 @@ Then open [http://localhost:3000](http://localhost:3000).
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `IMMICH_URL` | – | Immich server URL. A trailing `/api` is stripped. If set, GeoPic only ever talks to this server and the login screen has no server URL field (see below). If empty, users enter the URL on the login screen (prefilled with `http://localhost:2283`). |
+| `IMMICH_URL` | – | **Required.** Immich server URL. A trailing `/api` is stripped. GeoPic only ever talks to this server (see [Fixed Immich URL](#fixed-immich-url)). |
 | `IMMICH_API_KEY` | – | If set, GeoPic runs without a login and acts as the key's owner. Leave empty to let users sign in with their Immich account. See [API key permissions](#api-key-permissions). |
 | `GEOPIC_DATA_DIR` | `./data` (`/app/data` in Docker) | Where GeoPic stores its data. |
 | `PUID` / `PGID` | `1001` | User and group GeoPic runs as and that own the stored files (Docker only). See [File ownership](#file-ownership-puidpgid). |
@@ -83,9 +83,13 @@ Then open [http://localhost:3000](http://localhost:3000).
 
 ### Fixed Immich URL
 
-When `IMMICH_URL` is set, the server URL is fixed: the login screen shows no server URL field, any URL sent by a client is ignored, and the configured URL isn't exposed to the browser. This keeps GeoPic from being used to send requests to arbitrary hosts on your network (SSRF). Set `IMMICH_URL` for every deployment that is reachable by people you don't fully trust.
+GeoPic only talks to the server in `IMMICH_URL`. The login screen has no server URL field, any URL sent by a client is ignored, and the configured URL isn't exposed to the browser. Without `IMMICH_URL`, nobody can sign in and GeoPic shows an error.
 
-Only if `IMMICH_URL` is empty does the login screen offer a field to enter a custom Immich server URL.
+This is necessary because GeoPic relies on the Immich server to tell who a user is. Someone who could choose the server could run their own, pretend to be another user and open that user's tracks and groups, or make GeoPic send requests to other hosts on your network (SSRF).
+
+If you change `IMMICH_URL`, everyone has to sign in again, because existing sessions belong to the previous URL.
+
+Only in local development (`npm run dev`) can `IMMICH_URL` be empty. The login screen then has a field for the server URL, so don't expose the development server to other people.
 
 ### API key permissions
 

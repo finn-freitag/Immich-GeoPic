@@ -25,7 +25,7 @@ export async function POST(
     const isoTimestamp = new Date(timestamp).toISOString();
     await updateAssetDateTime(ctx.auth, id, hasExplicitOffset(timestamp) ? timestamp : isoTimestamp);
     const prevMs = typeof previousTimestamp === "string" ? Date.parse(previousTimestamp) : NaN;
-    await updatePhotosTimestampInInternalGpx(ctx.user?.id, [
+    await updatePhotosTimestampInInternalGpx(ctx.userId, [
       Number.isNaN(prevMs)
         ? { id, timestamp: isoTimestamp }
         : { id, deltaMs: Date.parse(isoTimestamp) - prevMs },

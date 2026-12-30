@@ -10,7 +10,10 @@ import {
 export async function GET(req: NextRequest) {
   try {
     const ctx = await resolveAuth(req);
-    const userId = ctx?.user?.id || (ctx?.mode === "apikey" ? "default" : undefined);
+    if (!ctx) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const { userId } = ctx;
     const data = await getUserBaseMaps(userId);
     return NextResponse.json(data);
   } catch (err: unknown) {
@@ -25,7 +28,7 @@ export async function POST(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const userId = ctx.user?.id || (ctx.mode === "apikey" ? "default" : undefined);
+    const { userId } = ctx;
 
     const body = await req.json();
     const { name, url, attribution, maxZoom, subdomains } = body;
@@ -54,7 +57,7 @@ export async function PATCH(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const userId = ctx.user?.id || (ctx.mode === "apikey" ? "default" : undefined);
+    const { userId } = ctx;
 
     const body = await req.json();
     const { selectedId } = body;
@@ -77,7 +80,7 @@ export async function DELETE(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const userId = ctx.user?.id || (ctx.mode === "apikey" ? "default" : undefined);
+    const { userId } = ctx;
 
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");

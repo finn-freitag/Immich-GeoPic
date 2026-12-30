@@ -16,8 +16,8 @@ export async function POST(req: NextRequest) {
 
     // Bulk remove coordinates
     if (Array.isArray(deleteIds) && deleteIds.length > 0) {
-      await addClearedLocation(ctx.user?.id, deleteIds);
-      await removePhotosFromInternalGpx(ctx.user?.id, deleteIds);
+      await addClearedLocation(ctx.userId, deleteIds);
+      await removePhotosFromInternalGpx(ctx.userId, deleteIds);
       return NextResponse.json({
         success: true,
         removed: deleteIds.length,
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     const result = await bulkUpdateLocations(ctx.auth, validUpdates);
     if (result.succeededIds.length > 0) {
-      await removeClearedLocation(ctx.user?.id, result.succeededIds);
+      await removeClearedLocation(ctx.userId, result.succeededIds);
     }
 
     return NextResponse.json({

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProfileImageStream } from "@/lib/immich";
 import { resolveAuth } from "@/lib/session";
+import { isValidImmichUserId } from "@/lib/userId";
 
 export async function GET(req: NextRequest) {
   try {
@@ -9,8 +10,9 @@ export async function GET(req: NextRequest) {
       return new NextResponse(null, { status: 401 });
     }
 
-    const queryUserId = req.nextUrl.searchParams.get("userId") || undefined;
-    const userId = queryUserId || ctx.user?.id;
+    // Ignore anything that isn't a user id, since it becomes part of the Immich request path
+    const queryUserId = req.nextUrl.searchParams.get("userId");
+    const userId = isValidImmichUserId(queryUserId) ? queryUserId : ctx.user?.id;
 
     const streamResult = await getProfileImageStream(ctx.auth, userId);
     if (!streamResult || !streamResult.body) {

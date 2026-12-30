@@ -5,6 +5,7 @@ import { BaseMap, BaseMapPreset, DEFAULT_BASEMAP, BASEMAP_PRESETS } from "@/type
 
 import { AppSettings, DEFAULT_APP_SETTINGS } from "@/types/AppSettings";
 import { withFileLock } from "./fileLock";
+import { API_KEY_USER_ID, toStorageKey } from "./userId";
 
 export { DEFAULT_BASEMAP, BASEMAP_PRESETS };
 
@@ -89,13 +90,13 @@ async function writeSettings(data: SettingsData): Promise<void> {
   }
 }
 
-export async function getUserBaseMaps(userId?: string): Promise<{
+export async function getUserBaseMaps(userId: string): Promise<{
   selectedId: string;
   baseMaps: BaseMap[];
   presets: BaseMapPreset[];
 }> {
   const settings = await readSettings();
-  const userKey = userId || "default";
+  const userKey = toStorageKey(userId);
   let selectedId = settings.userSettings[userKey]?.selectedBaseMapId || settings.defaultSelectedBaseMapId;
 
   // Fallback if selectedId does not exist in baseMaps
@@ -111,9 +112,9 @@ export async function getUserBaseMaps(userId?: string): Promise<{
   };
 }
 
-async function setUserSelectedBaseMapUnlocked(userId: string | undefined, selectedId: string): Promise<void> {
+async function setUserSelectedBaseMapUnlocked(userId: string, selectedId: string): Promise<void> {
   const settings = await readSettings();
-  const userKey = userId || "default";
+  const userKey = toStorageKey(userId);
 
   // Ensure selectedId exists
   const exists = settings.baseMaps.some((b) => b.id === selectedId);
@@ -127,7 +128,7 @@ async function setUserSelectedBaseMapUnlocked(userId: string | undefined, select
     settings.userSettings[userKey].selectedBaseMapId = selectedId;
   }
 
-  if (!userId || userKey === "default") {
+  if (userKey === API_KEY_USER_ID) {
     settings.defaultSelectedBaseMapId = selectedId;
   }
 
@@ -136,7 +137,7 @@ async function setUserSelectedBaseMapUnlocked(userId: string | undefined, select
 
 async function addCustomBaseMapUnlocked(
   baseMap: Omit<BaseMap, "id" | "isDefault" | "ownerId">,
-  userId?: string
+  userId: string
 ): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
   const trimmedName = (baseMap.name || "").trim();
   const trimmedUrl = (baseMap.url || "").trim();
@@ -164,13 +165,13 @@ async function addCustomBaseMapUnlocked(
     maxZoom: typeof baseMap.maxZoom === "number" && baseMap.maxZoom > 0 ? baseMap.maxZoom : 19,
     subdomains: (baseMap.subdomains || "abc").trim(),
     isDefault: false,
-    ownerId: userId || "default",
+    ownerId: userId,
   };
 
   settings.baseMaps.push(newBaseMap);
 
   // Set the newly created base map as the selected one for this user
-  const userKey = userId || "default";
+  const userKey = toStorageKey(userId);
   if (!settings.userSettings[userKey]) {
     settings.userSettings[userKey] = { selectedBaseMapId: id };
   } else {
@@ -188,7 +189,7 @@ async function addCustomBaseMapUnlocked(
 
 async function deleteCustomBaseMapUnlocked(
   id: string,
-  userId?: string
+  userId: string
 ): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
   if (id === DEFAULT_BASEMAP.id) {
     throw new Error("Cannot delete default OpenStreetMap base-map");
@@ -202,7 +203,7 @@ async function deleteCustomBaseMapUnlocked(
 
   // Base maps are shared between all users; only the user who added one may delete it.
   // Legacy entries without ownerId remain deletable by anyone.
-  const userKey = userId || "default";
+  const userKey = toStorageKey(userId);
   if (target.ownerId && target.ownerId !== userKey) {
     throw new Error("Only the user who added this base map can delete it");
   }
@@ -263,9 +264,9 @@ export function sanitizeAppSettings(input: unknown): Partial<AppSettings> {
   return out;
 }
 
-export async function getAppSettings(userId?: string): Promise<AppSettings> {
+export async function getAppSettings(userId: string): Promise<AppSettings> {
   const settings = await readSettings();
-  const userKey = userId || "default";
+  const userKey = toStorageKey(userId);
   const userApp = settings.userSettings[userKey]?.appSettings || {};
   const defaultApp = settings.defaultAppSettings || {};
 
@@ -277,11 +278,11 @@ export async function getAppSettings(userId?: string): Promise<AppSettings> {
 }
 
 async function updateAppSettingsUnlocked(
-  userId: string | undefined,
+  userId: string,
   partialSettings: Partial<AppSettings>
 ): Promise<AppSettings> {
   const settings = await readSettings();
-  const userKey = userId || "default";
+  const userKey = toStorageKey(userId);
 
   if (!settings.userSettings[userKey]) {
     settings.userSettings[userKey] = {};
@@ -296,7 +297,7 @@ async function updateAppSettingsUnlocked(
 
   settings.userSettings[userKey].appSettings = updated;
 
-  if (!userId || userKey === "default") {
+  if (userKey === API_KEY_USER_ID) {
     settings.defaultAppSettings = {
       ...(settings.defaultAppSettings || {}),
       ...partialSettings,
@@ -309,18 +310,18 @@ async function updateAppSettingsUnlocked(
 }
 
 
-export async function setUserSelectedBaseMap(userId: string | undefined, selectedId: string): Promise<void> {
+export async function setUserSelectedBaseMap(userId: string, selectedId: string): Promise<void> {
   return withFileLock(getSettingsFilePath(), () => setUserSelectedBaseMapUnlocked(userId, selectedId));
 }
 
-export async function addCustomBaseMap(baseMap: Omit<BaseMap, "id" | "isDefault" | "ownerId">, userId?: string): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
+export async function addCustomBaseMap(baseMap: Omit<BaseMap, "id" | "isDefault" | "ownerId">, userId: string): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
   return withFileLock(getSettingsFilePath(), () => addCustomBaseMapUnlocked(baseMap, userId));
 }
 
-export async function deleteCustomBaseMap(id: string, userId?: string): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
+export async function deleteCustomBaseMap(id: string, userId: string): Promise<{ selectedId: string; baseMaps: BaseMap[]; presets: BaseMapPreset[] }> {
   return withFileLock(getSettingsFilePath(), () => deleteCustomBaseMapUnlocked(id, userId));
 }
 
-export async function updateAppSettings(userId: string | undefined, partialSettings: Partial<AppSettings>): Promise<AppSettings> {
+export async function updateAppSettings(userId: string, partialSettings: Partial<AppSettings>): Promise<AppSettings> {
   return withFileLock(getSettingsFilePath(), () => updateAppSettingsUnlocked(userId, partialSettings));
 }

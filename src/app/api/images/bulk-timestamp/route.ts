@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     const succeeded = new Set(result.succeededIds);
     const succeededGpxUpdates = internalGpxUpdates.filter((u) => succeeded.has(u.id));
     if (succeededGpxUpdates.length > 0) {
-      await updatePhotosTimestampInInternalGpx(ctx.user?.id, succeededGpxUpdates);
+      await updatePhotosTimestampInInternalGpx(ctx.userId, succeededGpxUpdates);
     }
 
     return NextResponse.json({

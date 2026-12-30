@@ -5,6 +5,7 @@ import { getDataDir } from "./settings";
 import { GpxTrackWithPoints } from "@/types/GpxTrack";
 import { parseGpxXml } from "./gpx";
 import { withFileLock } from "./fileLock";
+import { toStorageKey } from "./userId";
 
 export interface InternalGpxEntry {
   photoId: string;
@@ -15,12 +16,12 @@ export interface InternalGpxEntry {
   groupName: string;
 }
 
-function getUserGpxDir(userId?: string): string {
-  const userKey = userId || "default";
+function getUserGpxDir(userId: string): string {
+  const userKey = toStorageKey(userId);
   return path.join(getDataDir(), "gpx", userKey);
 }
 
-export function getInternalGpxFilePath(userId?: string): string {
+export function getInternalGpxFilePath(userId: string): string {
   return path.join(getUserGpxDir(userId), "internal_estimated.gpx");
 }
 
@@ -45,7 +46,7 @@ function unescapeXml(safe: string): string {
 /**
  * Parses existing internal_estimated.gpx into structured InternalGpxEntry items.
  */
-export async function readInternalGpxEntries(userId?: string): Promise<InternalGpxEntry[]> {
+export async function readInternalGpxEntries(userId: string): Promise<InternalGpxEntry[]> {
   const filePath = getInternalGpxFilePath(userId);
   try {
     const raw = await fs.readFile(filePath, "utf-8");
@@ -153,7 +154,7 @@ ${trkpts}
 /**
  * Returns the internal GPX track as a GpxTrackWithPoints object, or null if no points exist.
  */
-export async function getInternalGpxTrack(userId?: string): Promise<GpxTrackWithPoints | null> {
+export async function getInternalGpxTrack(userId: string): Promise<GpxTrackWithPoints | null> {
   const filePath = getInternalGpxFilePath(userId);
   try {
     const raw = await fs.readFile(filePath, "utf-8");
@@ -162,7 +163,7 @@ export async function getInternalGpxTrack(userId?: string): Promise<GpxTrackWith
 
     return {
       id: "internal_estimated",
-      userId: userId || "default",
+      userId,
       type: "file",
       name: "Internal Estimated Positions",
       filename: "internal_estimated.gpx",
@@ -184,7 +185,7 @@ export async function getInternalGpxTrack(userId?: string): Promise<GpxTrackWith
  * Adds or updates photo entries in internal_estimated.gpx.
  */
 async function assignPhotosToInternalGpxUnlocked(
-  userId: string | undefined,
+  userId: string,
   newEntries: InternalGpxEntry[]
 ): Promise<GpxTrackWithPoints | null> {
   const dir = getUserGpxDir(userId);
@@ -226,7 +227,7 @@ async function assignPhotosToInternalGpxUnlocked(
  * Removes photo entries from internal_estimated.gpx.
  */
 async function removePhotosFromInternalGpxUnlocked(
-  userId: string | undefined,
+  userId: string,
   photoIds: string[]
 ): Promise<GpxTrackWithPoints | null> {
   const idsToRemove = new Set(photoIds);
@@ -272,7 +273,7 @@ export type InternalGpxTimestampUpdate =
  * was shifted); `timestamp` replaces the stored instant outright.
  */
 async function updatePhotosTimestampInInternalGpxUnlocked(
-  userId: string | undefined,
+  userId: string,
   updates: InternalGpxTimestampUpdate[]
 ): Promise<void> {
   if (!updates || updates.length === 0) return;
@@ -320,14 +321,14 @@ async function updatePhotosTimestampInInternalGpxUnlocked(
 }
 
 
-export async function assignPhotosToInternalGpx(userId: string | undefined, newEntries: InternalGpxEntry[]): Promise<GpxTrackWithPoints | null> {
+export async function assignPhotosToInternalGpx(userId: string, newEntries: InternalGpxEntry[]): Promise<GpxTrackWithPoints | null> {
   return withFileLock(getInternalGpxFilePath(userId), () => assignPhotosToInternalGpxUnlocked(userId, newEntries));
 }
 
-export async function removePhotosFromInternalGpx(userId: string | undefined, photoIds: string[]): Promise<GpxTrackWithPoints | null> {
+export async function removePhotosFromInternalGpx(userId: string, photoIds: string[]): Promise<GpxTrackWithPoints | null> {
   return withFileLock(getInternalGpxFilePath(userId), () => removePhotosFromInternalGpxUnlocked(userId, photoIds));
 }
 
-export async function updatePhotosTimestampInInternalGpx(userId: string | undefined, updates: InternalGpxTimestampUpdate[]): Promise<void> {
+export async function updatePhotosTimestampInInternalGpx(userId: string, updates: InternalGpxTimestampUpdate[]): Promise<void> {
   return withFileLock(getInternalGpxFilePath(userId), () => updatePhotosTimestampInInternalGpxUnlocked(userId, updates));
 }

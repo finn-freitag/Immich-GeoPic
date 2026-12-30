@@ -319,23 +319,26 @@ export default function Home() {
 
       {/* Main Map Content */}
       <main className={styles.main}>
-        {images.length === 0 && !isLoading && (
+        {isAuthenticated && images.length === 0 && !isLoading && (
           <div className={styles.emptyOverlay}>
             <ImageOff size={16} />
             <span>No images found for the selected timespan. Try expanding the date range.</span>
           </div>
         )}
 
-        <Map
-          images={images}
-          onImagesUpdate={setImages}
-          sessionToken={sessionToken}
-          zoomCategoryTarget={zoomCategoryTarget}
-          topBarStartDate={startDate}
-          topBarEndDate={endDate}
-          isSettingsOpen={isSettingsOpen}
-          onSettingsClose={() => setIsSettingsOpen(false)}
-        />
+        {/* Unmounted on logout, so that no data of the previous user stays in memory */}
+        {isAuthenticated && (
+          <Map
+            images={images}
+            onImagesUpdate={setImages}
+            sessionToken={sessionToken}
+            zoomCategoryTarget={zoomCategoryTarget}
+            topBarStartDate={startDate}
+            topBarEndDate={endDate}
+            isSettingsOpen={isSettingsOpen}
+            onSettingsClose={() => setIsSettingsOpen(false)}
+          />
+        )}
 
         {isLoading && (
           <div className={styles.loadingOverlay}>

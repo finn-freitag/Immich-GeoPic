@@ -5,24 +5,25 @@ import { getDataDir } from "./settings";
 import { GpxPoint, GpxTrackMetadata, GpxTrackWithPoints } from "@/types/GpxTrack";
 import { parseGpxXml } from "./gpx";
 import { withFileLock } from "./fileLock";
+import { toStorageKey } from "./userId";
 
-function getUserGpxDir(userId?: string): string {
-  const userKey = userId || "default";
+function getUserGpxDir(userId: string): string {
+  const userKey = toStorageKey(userId);
   return path.join(getDataDir(), "gpx", userKey);
 }
 
-function getUserTracksFilePath(userId?: string): string {
+function getUserTracksFilePath(userId: string): string {
   return path.join(getUserGpxDir(userId), "tracks.json");
 }
 
-function getUserTrackGpxFilePath(userId: string | undefined, trackId: string): string {
+function getUserTrackGpxFilePath(userId: string, trackId: string): string {
   return path.join(getUserGpxDir(userId), `${trackId}.gpx`);
 }
 
 /**
  * Reads the list of track metadata for a user.
  */
-export async function getUserTracks(userId?: string): Promise<GpxTrackMetadata[]> {
+export async function getUserTracks(userId: string): Promise<GpxTrackMetadata[]> {
   const filePath = getUserTracksFilePath(userId);
   try {
     const raw = await fs.readFile(filePath, "utf-8");
@@ -36,7 +37,7 @@ export async function getUserTracks(userId?: string): Promise<GpxTrackMetadata[]
 /**
  * Atomically writes the user's tracks metadata to tracks.json.
  */
-async function writeUserTracks(userId: string | undefined, tracks: GpxTrackMetadata[]): Promise<void> {
+async function writeUserTracks(userId: string, tracks: GpxTrackMetadata[]): Promise<void> {
   const dir = getUserGpxDir(userId);
   const filePath = getUserTracksFilePath(userId);
   const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
@@ -69,7 +70,7 @@ async function writeUserTracks(userId: string | undefined, tracks: GpxTrackMetad
  * Writes the raw file to disk and adds metadata entry to tracks.json.
  */
 export async function saveUserFileTrack(
-  userId: string | undefined,
+  userId: string,
   filename: string,
   rawContent: string
 ): Promise<GpxTrackWithPoints> {
@@ -87,7 +88,7 @@ export async function saveUserFileTrack(
 
   const metadata: GpxTrackMetadata = {
     id: trackId,
-    userId: userId || "default",
+    userId,
     type: "file",
     name: parsed.name || defaultName,
     filename,
@@ -148,7 +149,7 @@ async function fetchRemoteGpx(url: string, timeoutMs = 12000): Promise<string> {
  * Crucial: Only the URL and metadata are stored in tracks.json; no local .gpx file is saved to disk!
  */
 export async function saveUserUrlTrack(
-  userId: string | undefined,
+  userId: string,
   url: string,
   customName?: string
 ): Promise<GpxTrackWithPoints> {
@@ -177,7 +178,7 @@ export async function saveUserUrlTrack(
 
   const metadata: GpxTrackMetadata = {
     id: trackId,
-    userId: userId || "default",
+    userId,
     type: "url",
     name: customName?.trim() || parsed.name || fallbackName,
     url: trimmedUrl,
@@ -206,7 +207,7 @@ export async function saveUserUrlTrack(
  * Toggles or updates visibility for a user's GPX track.
  */
 export async function setUserTrackVisibility(
-  userId: string | undefined,
+  userId: string,
   trackId: string,
   isVisible: boolean
 ): Promise<GpxTrackMetadata[]> {
@@ -217,7 +218,7 @@ export async function setUserTrackVisibility(
  * Updates properties (name, timeOffsetMs, startTime, endTime, isVisible) for a user's GPX track.
  */
 export async function updateUserTrack(
-  userId: string | undefined,
+  userId: string,
   trackId: string,
   updates: {
     name?: string;
@@ -258,7 +259,7 @@ export async function updateUserTrack(
 /**
  * Deletes a GPX track for a user (deletes file if type === "file").
  */
-export async function deleteUserTrack(userId: string | undefined, trackId: string): Promise<GpxTrackMetadata[]> {
+export async function deleteUserTrack(userId: string, trackId: string): Promise<GpxTrackMetadata[]> {
   return withFileLock(getUserTracksFilePath(userId), async () => {
   const tracks = await getUserTracks(userId);
   const trackToDelete = tracks.find((t) => t.id === trackId);
@@ -288,7 +289,7 @@ export async function deleteUserTrack(userId: string | undefined, trackId: strin
  * If type === "url", downloads live from URL server-side.
  * Applies timeOffsetMs if present.
  */
-export async function getUserTrackPoints(userId: string | undefined, trackId: string): Promise<GpxPoint[]> {
+export async function getUserTrackPoints(userId: string, trackId: string): Promise<GpxPoint[]> {
   const tracks = await getUserTracks(userId);
   const track = tracks.find((t) => t.id === trackId);
   if (!track) {
@@ -321,7 +322,7 @@ import { getInternalGpxTrack } from "./internalGpx";
  * For URL tracks, downloads fresh from remote URL server-side on every call (providing live updates).
  * Also appends internal_estimated.gpx (with isInternal: true) for photo position estimation.
  */
-export async function getVisibleUserTracksWithPoints(userId?: string): Promise<GpxTrackWithPoints[]> {
+export async function getVisibleUserTracksWithPoints(userId: string): Promise<GpxTrackWithPoints[]> {
   const tracks = await getUserTracks(userId);
   const visibleTracks = tracks.filter((t) => t.isVisible);
 

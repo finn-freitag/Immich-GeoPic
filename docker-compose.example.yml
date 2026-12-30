@@ -12,7 +12,7 @@ services:
       # Named volume for persistent base-map settings and user preferences
       - geopic-data:/app/data
     environment:
-      # URL to your Immich server (e.g. http://immich-server:2283 or public URL)
+      # (Required) URL to your Immich server (e.g. http://immich-server:2283 or public URL)
       - IMMICH_URL=http://immich-server:2283
 
       # (Optional) Immich API Key.

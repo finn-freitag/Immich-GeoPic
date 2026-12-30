@@ -19,12 +19,14 @@ export default function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) 
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/login")
       .then((res) => res.json())
       .then((data) => {
-        // Server URL is set via IMMICH_URL: no custom URL can be chosen
+        setConfigError(data.configError || null);
+        // Only local development without IMMICH_URL lets the user choose a server
         if (data.serverUrlFixed) {
           setServerUrlFixed(true);
           return;
@@ -89,10 +91,10 @@ export default function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) 
         <p className={styles.subtitle}>Sign in with your Immich account to get started</p>
 
         <form onSubmit={handleSubmit} className={styles.form}>
-          {error && (
+          {(configError || error) && (
             <div className={styles.errorBanner}>
               <AlertCircle size={16} />
-              <span>{error}</span>
+              <span>{configError || error}</span>
             </div>
           )}
 
@@ -148,7 +150,7 @@ export default function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) 
             </div>
           </div>
 
-          <button type="submit" className={styles.submitBtn} disabled={loading}>
+          <button type="submit" className={styles.submitBtn} disabled={loading || !!configError}>
             {loading ? (
               <>
                 <Loader2 size={16} className="animate-spin" />

@@ -5,7 +5,10 @@ import { getAppSettings, updateAppSettings } from "@/lib/settings";
 export async function GET(req: NextRequest) {
   try {
     const ctx = await resolveAuth(req);
-    const userId = ctx?.user?.id || (ctx?.mode === "apikey" ? "default" : undefined);
+    if (!ctx) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const { userId } = ctx;
     const settings = await getAppSettings(userId);
     return NextResponse.json({ success: true, settings });
   } catch (err: unknown) {
@@ -20,7 +23,7 @@ export async function PATCH(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const userId = ctx.user?.id || (ctx.mode === "apikey" ? "default" : undefined);
+    const { userId } = ctx;
 
     const body = await req.json();
     if (!body || typeof body !== "object") {

@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getImmichUrl, isImmichUrlFixed, loginToImmich } from "@/lib/immich";
+import {
+  getImmichUrl,
+  IMMICH_URL_MISSING_MESSAGE,
+  isImmichUrlFixed,
+  isImmichUrlMissing,
+  loginToImmich,
+} from "@/lib/immich";
 import { attachSessionCookie, createSession, isApiKeyMode } from "@/lib/session";
 
 export async function GET() {
-  const serverUrlFixed = isImmichUrlFixed();
+  const serverUrlMissing = isImmichUrlMissing();
+  const serverUrlFixed = isImmichUrlFixed() || serverUrlMissing;
   return NextResponse.json({
     // Don't reveal the configured (possibly internal) URL to unauthenticated clients
     defaultServerUrl: serverUrlFixed ? undefined : getImmichUrl(),
     serverUrlFixed,
+    configError: serverUrlMissing ? IMMICH_URL_MISSING_MESSAGE : undefined,
     isApiKeyMode: isApiKeyMode(),
   });
 }
@@ -19,6 +27,10 @@ export async function POST(req: NextRequest) {
         success: true,
         message: "Instance is operating in API key mode; login is not required.",
       });
+    }
+
+    if (isImmichUrlMissing()) {
+      return NextResponse.json({ error: IMMICH_URL_MISSING_MESSAGE }, { status: 503 });
     }
 
     const body = await req.json();
