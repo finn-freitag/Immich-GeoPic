@@ -73,6 +73,7 @@ Then open [http://localhost:3000](http://localhost:3000).
 | `IMMICH_URL` | – | Immich server URL. A trailing `/api` is stripped. If set, GeoPic only ever talks to this server and the login screen has no server URL field (see below). If empty, users enter the URL on the login screen (prefilled with `http://localhost:2283`). |
 | `IMMICH_API_KEY` | – | If set, GeoPic runs without a login and acts as the key's owner. Leave empty to let users sign in with their Immich account. See [API key permissions](#api-key-permissions). |
 | `GEOPIC_DATA_DIR` | `./data` (`/app/data` in Docker) | Where GeoPic stores its data. |
+| `PUID` / `PGID` | `1001` | User and group GeoPic runs as and that own the stored files (Docker only). See [File ownership](#file-ownership-puidpgid). |
 | `COOKIE_SECURE` | `false` | Force the `Secure` flag on the session cookie. It is set automatically when GeoPic is reached over HTTPS or via a proxy sending `X-Forwarded-Proto: https`. |
 
 ### Authentication modes
@@ -108,7 +109,21 @@ Everything lives in the data volume, per user where applicable:
 - `cleared/<user>/`: photos whose coordinates were removed in GeoPic
 - `sessions.json`: active login sessions, including Immich access tokens (file mode `0600`)
 
-The container runs as UID `1001`. If you use a bind mount instead of a named volume, make sure that user can write to it.
+### File ownership (PUID/PGID)
+
+GeoPic runs as UID/GID `1001` by default, never as root. Named volumes and bind mounts both work without preparation: on startup the container makes the data directory writable for that user if necessary, and takes ownership of GeoPic's own files in it. Other files in the folder are left alone.
+
+To have the files belong to your own user, set `PUID` and `PGID` (find them with `id`):
+
+```yaml
+    volumes:
+      - ./geopic-data:/app/data
+    environment:
+      - PUID=1000
+      - PGID=1000
+```
+
+You can also set a fixed user with `user: "1000:1000"`. The container then never has root rights, so you have to make sure yourself that this user can write to the folder. This is required if you drop all capabilities (`cap_drop: ALL`).
 
 ## Good to know
 

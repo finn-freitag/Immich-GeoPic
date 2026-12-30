@@ -29,6 +29,10 @@ ENV HOSTNAME="0.0.0.0"
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
+# Used by the entrypoint to drop root rights
+RUN apk add --no-cache su-exec
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/geopic-entrypoint
+
 # Ensure persistent data directory exists and has correct ownership for named volume initialization
 RUN mkdir -p /app/data && chown -R nextjs:nodejs /app/data
 
@@ -39,8 +43,8 @@ COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
-USER nextjs
-
 EXPOSE 3000
 
+# Starts as root only to fix the data directory's owner, the app itself runs as PUID:PGID (default 1001)
+ENTRYPOINT ["geopic-entrypoint"]
 CMD ["node", "server.js"]

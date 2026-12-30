@@ -20,5 +20,10 @@ services:
       # If omitted, users authenticate on the web UI using their Immich email & password.
       - IMMICH_API_KEY=
 
+      # (Optional) User and group that own the files in the data directory (default: 1001).
+      # Useful with a bind mount like ./geopic-data:/app/data
+      # - PUID=1000
+      # - PGID=1000
+
 volumes:
   geopic-data:

@@ -44,7 +44,7 @@ async function writeUserGroups(userId: string | undefined, groups: VirtualGroup[
     if (err && typeof err === "object" && "code" in err && err.code === "EACCES") {
       console.error(
         `[GeoPic Groups] Permission denied writing to "${dir}". ` +
-        `Ensure the Docker volume is writable by user UID 1001.`
+        `Ensure the Docker volume is writable by user UID ${process.getuid?.() ?? "unknown"} (see PUID/PGID in the README).`
       );
       throw new Error(`Permission denied writing to "${dir}". Please ensure the Docker volume is writable.`);
     }

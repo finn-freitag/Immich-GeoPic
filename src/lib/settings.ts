@@ -78,7 +78,7 @@ async function writeSettings(data: SettingsData): Promise<void> {
     if (err && typeof err === "object" && "code" in err && err.code === "EACCES") {
       console.error(
         `[GeoPic Settings] Permission denied writing to data directory "${dir}". ` +
-        `Use a Docker named volume (e.g. "geopic-data:/app/data") or ensure the host mount is writable by UID 1001.`
+        `Use a Docker named volume (e.g. "geopic-data:/app/data") or ensure the host mount is writable by UID ${process.getuid?.() ?? "unknown"} (see PUID/PGID in the README).`
       );
       throw new Error(
         `Permission denied writing to "${dir}". Please ensure the volume is writable (e.g. use a Docker named volume "geopic-data:/app/data" in docker-compose.yml).`
