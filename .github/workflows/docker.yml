@@ -2,7 +2,8 @@ name: Docker
 
 on:
   push:
-    branches: [ release ]
+    branches: [ release ] # publishes :latest
+    tags: [ 'v*.*.*' ]    # v1.2.3 publishes :1.2.3
 
 jobs:
   build:
@@ -20,8 +21,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/finn-freitag/immich-geopic
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/release' }}
+            type=semver,pattern={{version}}
+
       - uses: docker/build-push-action@v7
         with:
           push: true
-          tags: ghcr.io/finn-freitag/immich-geopic:latest
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           provenance: false

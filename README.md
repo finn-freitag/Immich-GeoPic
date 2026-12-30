@@ -66,6 +66,8 @@ docker compose up -d
 
 Then open [http://localhost:3000](http://localhost:3000).
 
+`latest` is always the newest version. To stay on a fixed version, use its number as the tag instead, e.g. `immich-geopic:1.0.0` (see [Releases](https://github.com/finn-freitag/Immich-GeoPic/releases)).
+
 ## Configuration
 
 | Variable | Default | Description |
